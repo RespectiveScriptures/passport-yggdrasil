@@ -18,3 +18,27 @@ body {
   background-attachment: fixed;
   font-family: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
 }
+
+/* 管理按钮从加号一侧延伸出现 */
+@keyframes dock-enter {
+  from {
+    opacity: 0;
+    transform: translateX(16px) scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.dock-enter {
+  display: inline-flex;
+  transform-origin: right center;
+  animation: dock-enter 0.26s cubic-bezier(0.22, 0.9, 0.3, 1.15) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-enter {
+    animation: none;
+  }
+}

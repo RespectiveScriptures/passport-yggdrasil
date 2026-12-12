@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Settings01Icon } from "@hugeicons/core-free-icons";
+import { PlusSignIcon, Settings01Icon } from "@hugeicons/core-free-icons";
 
 import { GlassCard, GlassCounter, GlassSlideToConfirm } from "@/components/liquid-glass";
 import {
@@ -69,6 +69,9 @@ function StatCard({ label, value, hint, tone }: { label: string; value: number; 
 /* 统一按钮样式：按弹窗「取消」键的安静胶囊风格（软底、全圆角、按压微缩） */
 const BTN =
   "inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 text-sm font-semibold whitespace-nowrap text-neutral-700 select-none outline-none transition-[background-color,scale] duration-150 bg-black/[0.06] hover:bg-black/10 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40";
+
+/* 邮箱格式：本地部分@域名，域名需带点且顶级域至少 2 位 */
+const EMAIL_RE = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/;
 
 function Btn({ className = "", ...rest }: ComponentProps<"button">) {
   return <button type="button" className={`${BTN} ${className}`} {...rest} />;
@@ -139,6 +142,7 @@ function EditDialog({
     setBusy(true);
     setError("");
     try {
+      if (!EMAIL_RE.test(email.trim())) throw new Error("邮箱格式不正确");
       const body: Record<string, string> = { id: user.id };
       if (email.trim() && email.trim() !== user.email) body.email = email.trim();
       if (password) body.password = password;
@@ -196,11 +200,17 @@ function EditDialog({
               />
             </label>
           ))}
+          {email.trim() !== "" && !EMAIL_RE.test(email.trim()) && (
+            <div className="text-xs text-red-600">邮箱格式不正确（示例：name@example.com）</div>
+          )}
           {error && <div className="text-sm text-red-600">{error}</div>}
         </div>
         <GlassDialogFooter>
           <GlassDialogClose>取消</GlassDialogClose>
-          <Btn onClick={() => void save()} disabled={busy}>
+          <Btn
+            onClick={() => void save()}
+            disabled={busy || !EMAIL_RE.test(email.trim())}
+          >
             {busy ? "保存中…" : "保存"}
           </Btn>
         </GlassDialogFooter>
@@ -211,7 +221,7 @@ function EditDialog({
 
 /* ---------------- 用户管理页 ---------------- */
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 10;
 
 type BulkAction = "banned" | "active" | "delete";
 
@@ -300,13 +310,16 @@ function CreateDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  const emailOk = EMAIL_RE.test(email.trim());
   const save = async () => {
     setBusy(true);
     setError("");
     try {
-      await api(token, "/admin/users", { method: "POST", body: JSON.stringify({ email, password }) });
+      if (!emailOk) throw new Error("邮箱格式不正确");
+      const clean = email.trim();
+      await api(token, "/admin/users", { method: "POST", body: JSON.stringify({ email: clean, password }) });
       if (name.trim()) {
-        await api(token, "/admin/profiles", { method: "POST", body: JSON.stringify({ email, name: name.trim() }) });
+        await api(token, "/admin/profiles", { method: "POST", body: JSON.stringify({ email: clean, name: name.trim() }) });
       }
       onSaved();
     } catch (e) {
@@ -327,8 +340,14 @@ function CreateDialog({
             <input
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="rounded-xl border border-black/10 bg-white/60 px-3 py-2 text-sm outline-none focus:border-black/20"
+              placeholder="name@example.com"
+              className={`rounded-xl border bg-white/60 px-3 py-2 text-sm outline-none focus:border-black/20 ${
+                email.trim() && !emailOk ? "border-red-400" : "border-black/10"
+              }`}
             />
+            {email.trim() !== "" && !emailOk && (
+              <span className="text-xs text-red-600">邮箱格式不正确（示例：name@example.com）</span>
+            )}
           </label>
           <label className="flex flex-col gap-1 text-sm text-neutral-700">
             初始密码
@@ -352,7 +371,7 @@ function CreateDialog({
         </div>
         <GlassDialogFooter>
           <GlassDialogClose>取消</GlassDialogClose>
-          <Btn disabled={busy || !email.trim() || password.length < 8} onClick={() => void save()}>
+          <Btn disabled={busy || !emailOk || password.length < 8} onClick={() => void save()}>
             {busy ? "创建中…" : "创建"}
           </Btn>
         </GlassDialogFooter>
@@ -429,6 +448,22 @@ function UsersView({ token }: { token: string }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const debounce = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // 内联「添加账号」按钮是否在视口内：滚出后显示右下角纯加号替补
+  const addBtnRef = useRef<HTMLSpanElement | null>(null);
+  const [addVisible, setAddVisible] = useState(true);
+
+  useEffect(() => {
+    const el = addBtnRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([entry]) => setAddVisible(entry.isIntersecting), { threshold: 0 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  // 翻页或换关键词时清空勾选，避免对不可见行操作
+  useEffect(() => {
+    setSelected(new Set());
+  }, [q, offset]);
 
   const fetchData = useCallback(
     async (query: string, off: number) => {
@@ -485,7 +520,7 @@ function UsersView({ token }: { token: string }) {
   };
 
   return (
-    <section className="flex flex-col gap-4">
+    <section className="flex flex-col gap-4 pb-24">
       <GlassCard className="flex flex-wrap items-center gap-2 rounded-2xl p-3 sm:gap-3 sm:p-4">
         <input
           value={q}
@@ -496,9 +531,9 @@ function UsersView({ token }: { token: string }) {
           placeholder="搜索邮箱或角色名…"
           className="min-w-0 flex-1 basis-40 rounded-xl border border-black/10 bg-white/60 px-4 py-2.5 text-sm outline-none backdrop-blur-md placeholder:text-neutral-400 focus:border-black/20"
         />
-        <Btn onClick={() => setCreating(true)} className="shrink-0">
-          + 添加账号
-        </Btn>
+        <span ref={addBtnRef} className="shrink-0">
+          <Btn onClick={() => setCreating(true)}>+ 添加账号</Btn>
+        </span>
       </GlassCard>
 
       {error && <GlassCard className="rounded-2xl border border-red-200/60 p-4 text-sm text-red-700">{error}</GlassCard>}
@@ -575,29 +610,70 @@ function UsersView({ token }: { token: string }) {
         </div>
       </GlassCard>
 
-      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-        <Btn onClick={() => requestBulk("banned")}>
-          封禁{selected.size > 0 ? `（${selected.size}）` : ""}
+      <div className="flex w-full items-center gap-2 text-sm text-neutral-600">
+        <span className="mr-auto whitespace-nowrap text-xs sm:text-sm">
+          共 {page?.total ?? 0} 条 · 第 {Math.floor(offset / PAGE_SIZE) + 1} 页
+        </span>
+        <Btn onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))} disabled={offset === 0}>
+          上一页
         </Btn>
-        <Btn onClick={() => requestBulk("active")}>
-          解封{selected.size > 0 ? `（${selected.size}）` : ""}
+        <Btn
+          onClick={() => offset + PAGE_SIZE < (page?.total ?? 0) && setOffset(offset + PAGE_SIZE)}
+          disabled={offset + PAGE_SIZE >= (page?.total ?? 0)}
+        >
+          下一页
         </Btn>
-        <Btn onClick={() => requestBulk("delete")} className="!bg-red-500/85 !text-white hover:!bg-red-500">
-          删除{selected.size > 0 ? `（${selected.size}）` : ""}
-        </Btn>
-        <div className="flex w-full items-center gap-2 text-sm text-neutral-600 sm:ml-auto sm:w-auto">
-          <span className="mr-auto whitespace-nowrap text-xs sm:mr-0 sm:text-sm">
-            共 {page?.total ?? 0} 条 · 第 {Math.floor(offset / PAGE_SIZE) + 1} 页
+      </div>
+
+      {/* 常驻悬浮操作栏：刷新常驻；管理按钮仅选中时从加号一侧延伸出现；内联添加键滚出视口时补一个纯加号 */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-end px-3 pb-3 sm:px-6 sm:pb-6">
+        <div className="pointer-events-auto flex max-w-[calc(100vw-1.5rem)] items-center gap-1.5 overflow-x-auto rounded-full border border-black/10 bg-white/55 p-1.5 shadow-[0_10px_36px_rgba(0,0,0,0.14)] backdrop-blur-xl">
+          {selected.size > 0 && (
+            <>
+              <span className="dock-enter shrink-0" style={{ animationDelay: "0ms" }}>
+                <Btn
+                  onClick={() => requestBulk("banned")}
+                  title={`封禁选中的 ${selected.size} 个账号`}
+                  className="!h-9 !px-3 text-xs sm:!px-4 sm:text-sm"
+                >
+                  封<span className="hidden sm:inline">禁</span>（{selected.size}）
+                </Btn>
+              </span>
+              <span className="dock-enter shrink-0" style={{ animationDelay: "45ms" }}>
+                <Btn
+                  onClick={() => requestBulk("active")}
+                  title={`解封选中的 ${selected.size} 个账号`}
+                  className="!h-9 !px-3 text-xs sm:!px-4 sm:text-sm"
+                >
+                  解<span className="hidden sm:inline">封</span>（{selected.size}）
+                </Btn>
+              </span>
+              <span className="dock-enter shrink-0" style={{ animationDelay: "90ms" }}>
+                <Btn
+                  onClick={() => requestBulk("delete")}
+                  title={`删除选中的 ${selected.size} 个账号`}
+                  className="!h-9 !px-3 text-xs !bg-red-500/85 !text-white hover:!bg-red-500 sm:!px-4 sm:text-sm"
+                >
+                  删<span className="hidden sm:inline">除</span>（{selected.size}）
+                </Btn>
+              </span>
+            </>
+          )}
+          <span className="shrink-0">
+            <RefreshIconButton onClick={() => void fetchData(q, offset)} title="刷新列表" />
           </span>
-          <Btn onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))} disabled={offset === 0}>
-            上一页
-          </Btn>
-          <Btn
-            onClick={() => offset + PAGE_SIZE < (page?.total ?? 0) && setOffset(offset + PAGE_SIZE)}
-            disabled={offset + PAGE_SIZE >= (page?.total ?? 0)}
-          >
-            下一页
-          </Btn>
+          {!addVisible && (
+            <span className="dock-enter shrink-0" style={{ animationDelay: "0ms" }}>
+              <Btn
+                onClick={() => setCreating(true)}
+                title="添加账号"
+                aria-label="添加账号"
+                className="!size-11 !rounded-full !px-0"
+              >
+                <HugeiconsIcon icon={PlusSignIcon} size={20} strokeWidth={2} />
+              </Btn>
+            </span>
+          )}
         </div>
       </div>
 
