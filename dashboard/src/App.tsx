@@ -2,12 +2,12 @@
 // 总览页：总账号 / 正常 / 封禁 / 今日注册 四卡 + 近 24h 审计摘要
 // 用户管理页：搜索（邮箱/角色名，服务端 LIKE）+ 多选 + 批量封禁/解封/删除
 // 鉴权：X-Admin-Token（localStorage 记忆，仅本机）
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Settings01Icon } from "@hugeicons/core-free-icons";
 
-import { GlassButton, GlassCard, GlassCounter, GlassSlideToConfirm } from "@/components/liquid-glass";
+import { GlassCard, GlassCounter, GlassSlideToConfirm } from "@/components/liquid-glass";
 import {
   GlassDialog,
   GlassDialogClose,
@@ -63,6 +63,38 @@ function StatCard({ label, value, hint, tone }: { label: string; value: number; 
       </div>
       {hint && <div className="text-xs text-neutral-500">{hint}</div>}
     </GlassCard>
+  );
+}
+
+/* 统一按钮样式：按弹窗「取消」键的安静胶囊风格（软底、全圆角、按压微缩） */
+const BTN =
+  "inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 text-sm font-semibold whitespace-nowrap text-neutral-700 select-none outline-none transition-[background-color,scale] duration-150 bg-black/[0.06] hover:bg-black/10 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40";
+
+function Btn({ className = "", ...rest }: ComponentProps<"button">) {
+  return <button type="button" className={`${BTN} ${className}`} {...rest} />;
+}
+
+/* 刷新图标按钮（45×45 玻璃方块，line-md 动效图标） */
+function RefreshIconButton({ onClick, title }: { onClick: () => void; title?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      aria-label={title}
+      className="inline-flex size-[45px] cursor-pointer items-center justify-center rounded-full border border-black/10 bg-white/50 text-neutral-700 shadow-sm backdrop-blur-md transition hover:bg-white/75 hover:shadow-md active:scale-[0.95] active:shadow-sm select-none outline-none"
+    >
+      <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+        <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
+          <path strokeDasharray="34" d="M12 6c3.31 0 6 2.69 6 6c0 3.31 -2.69 6 -6 6c-3.31 0 -6 -2.69 -6 -6v-2.5">
+            <animate fill="freeze" attributeName="stroke-dashoffset" dur="0.4s" values="34;0" />
+          </path>
+          <path strokeDasharray="8" strokeDashoffset="8" d="M6 9l-3 3M6 9l3 3">
+            <animate fill="freeze" attributeName="stroke-dashoffset" begin="0.4s" dur="0.2s" to="0" />
+          </path>
+        </g>
+      </svg>
+    </button>
   );
 }
 
@@ -168,9 +200,9 @@ function EditDialog({
         </div>
         <GlassDialogFooter>
           <GlassDialogClose>取消</GlassDialogClose>
-          <GlassButton size="sm" onClick={() => void save()} className="rounded-xl">
+          <Btn onClick={() => void save()} disabled={busy}>
             {busy ? "保存中…" : "保存"}
-          </GlassButton>
+          </Btn>
         </GlassDialogFooter>
       </GlassDialogContent>
     </GlassDialog>
@@ -320,9 +352,9 @@ function CreateDialog({
         </div>
         <GlassDialogFooter>
           <GlassDialogClose>取消</GlassDialogClose>
-          <GlassButton size="sm" disabled={busy || !email.trim() || password.length < 8} onClick={() => void save()} className="rounded-xl">
+          <Btn disabled={busy || !email.trim() || password.length < 8} onClick={() => void save()}>
             {busy ? "创建中…" : "创建"}
-          </GlassButton>
+          </Btn>
         </GlassDialogFooter>
       </GlassDialogContent>
     </GlassDialog>
@@ -464,9 +496,7 @@ function UsersView({ token }: { token: string }) {
           placeholder="搜索邮箱或角色名…"
           className="min-w-0 flex-1 rounded-xl border border-black/10 bg-white/60 px-4 py-2.5 text-sm outline-none backdrop-blur-md placeholder:text-neutral-400 focus:border-black/20"
         />
-        <GlassButton size="sm" onClick={() => setCreating(true)} className="rounded-xl">
-          + 添加账号
-        </GlassButton>
+        <Btn onClick={() => setCreating(true)}>+ 添加账号</Btn>
       </GlassCard>
 
       {error && <GlassCard className="rounded-2xl border border-red-200/60 p-4 text-sm text-red-700">{error}</GlassCard>}
@@ -517,15 +547,14 @@ function UsersView({ token }: { token: string }) {
                 </td>
                 <td className="p-3 text-neutral-500 text-xs">{new Date(u.created_at).toLocaleString("zh-CN")}</td>
                 <td className="p-3">
-                  <GlassButton
-                    size="sm"
+                  <Btn
                     onClick={() => setEditing(u)}
                     title="编辑（或右键该行更多操作）"
-                    className="rounded-lg px-2.5"
                     aria-label="编辑"
+                    className="!size-8 !px-0"
                   >
                     <HugeiconsIcon icon={Settings01Icon} size={16} strokeWidth={1.8} />
-                  </GlassButton>
+                  </Btn>
                 </td>
               </tr>
             ))}
@@ -541,29 +570,28 @@ function UsersView({ token }: { token: string }) {
       </GlassCard>
 
       <div className="flex flex-wrap items-center gap-3">
-        <GlassButton size="sm" onClick={() => requestBulk("banned")} className="rounded-xl">
+        <Btn onClick={() => requestBulk("banned")}>
           封禁{selected.size > 0 ? `（${selected.size}）` : ""}
-        </GlassButton>
-        <GlassButton size="sm" onClick={() => requestBulk("active")} className="rounded-xl">
+        </Btn>
+        <Btn onClick={() => requestBulk("active")}>
           解封{selected.size > 0 ? `（${selected.size}）` : ""}
-        </GlassButton>
-        <GlassButton size="sm" onClick={() => requestBulk("delete")} className="rounded-xl !bg-red-500/80">
+        </Btn>
+        <Btn onClick={() => requestBulk("delete")} className="!bg-red-500/85 !text-white hover:!bg-red-500">
           删除{selected.size > 0 ? `（${selected.size}）` : ""}
-        </GlassButton>
+        </Btn>
         <div className="ml-auto flex items-center gap-2 text-sm text-neutral-600">
           <span>
             共 {page?.total ?? 0} 条 · 第 {Math.floor(offset / PAGE_SIZE) + 1} 页
           </span>
-          <GlassButton size="sm" onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))} className="rounded-xl">
+          <Btn onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))} disabled={offset === 0}>
             上一页
-          </GlassButton>
-          <GlassButton
-            size="sm"
+          </Btn>
+          <Btn
             onClick={() => offset + PAGE_SIZE < (page?.total ?? 0) && setOffset(offset + PAGE_SIZE)}
-            className="rounded-xl"
+            disabled={offset + PAGE_SIZE >= (page?.total ?? 0)}
           >
             下一页
-          </GlassButton>
+          </Btn>
         </div>
       </div>
 
@@ -688,9 +716,9 @@ export default function App() {
             placeholder="ADMIN_TOKEN"
             className="mb-4 w-full rounded-xl border border-black/10 bg-white/50 px-4 py-2.5 text-sm outline-none backdrop-blur-md placeholder:text-neutral-400 focus:border-black/20"
           />
-          <GlassButton onClick={unlock} className="w-full rounded-xl">
+          <Btn onClick={unlock} className="w-full">
             进入
-          </GlassButton>
+          </Btn>
         </GlassCard>
       </main>
     );
@@ -723,21 +751,20 @@ export default function App() {
           ))}
         </nav>
         <div className="mt-auto flex flex-col gap-2">
-          <GlassButton size="sm" onClick={() => void load(token)} className="rounded-xl">
-            刷新数据
-          </GlassButton>
-          <GlassButton
-            size="sm"
+          <div className="flex justify-center">
+            <RefreshIconButton onClick={() => void load(token)} title="刷新数据" />
+          </div>
+          <Btn
             onClick={() => {
               localStorage.removeItem(TOKEN_KEY);
               setStats(null);
               setToken("");
               setDraft("");
             }}
-            className="rounded-xl"
+            className="w-full"
           >
             退出
-          </GlassButton>
+          </Btn>
         </div>
       </aside>
 
