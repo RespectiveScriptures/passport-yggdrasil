@@ -66,24 +66,94 @@ export async function adminStats(request, env) {
   if (!requireAdmin(request, env)) return yerr(403, "需要 X-Admin-Token");
   const now = Date.now();
   const dayAgo = now - 24 * 3600_000;
+  // 今日注册 = Asia/Shanghai 当天零点起（面板受众固定 UTC+8）
+  const TZ_OFF = 8 * 3600_000;
+  const dayStart = Math.floor((now - TZ_OFF) / 86400_000) * 86400_000 + TZ_OFF;
   const out = await env.DB.batch([
     env.DB.prepare(`SELECT COUNT(*) AS n FROM users`),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM users WHERE status = 'active'`),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM users WHERE status = 'banned'`),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM users WHERE created_at >= ?`).bind(dayStart),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM profiles`),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM tokens WHERE revoked = 0 AND expires_at > ?`).bind(now),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM sessions`), // 在窗口内等待 hasJoined 的会话（正常应≈0）
     env.DB.prepare(`SELECT event, COUNT(*) AS n FROM audit_log WHERE ts > ? GROUP BY event`).bind(dayAgo),
   ]);
-  const [users, profiles, tokensActive, sessionsLive, auditRows] = out;
+  const n = (i) => out[i].results[0].n;
   const audit24h = {};
-  for (const r of auditRows.results ?? []) audit24h[r.event] = r.n;
+  for (const r of out[7].results ?? []) audit24h[r.event] = r.n;
   return json({
-    users: users.results[0].n,
-    profiles: profiles.results[0].n,
-    tokensActive: tokensActive.results[0].n,
-    sessionsLive: sessionsLive.results[0].n,
+    users: n(0),
+    usersActive: n(1),
+    usersBanned: n(2),
+    todayRegistered: n(3),
+    profiles: n(4),
+    tokensActive: n(5),
+    sessionsLive: n(6),
     audit24h,
     generatedAt: now,
   });
+}
+
+function placeholders(arr) {
+  return arr.map(() => "?").join(", ");
+}
+
+/** GET /admin/users?q=&limit=&offset= —— 用户列表（按邮箱/角色名搜索） */
+export async function adminListUsers(request, env) {
+  if (!requireAdmin(request, env)) return yerr(403, "需要 X-Admin-Token");
+  const url = new URL(request.url);
+  const q = (url.searchParams.get("q") ?? "").trim();
+  const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || 50, 1), 200);
+  const offset = Math.max(Number(url.searchParams.get("offset")) || 0, 0);
+  const base = `SELECT u.id, u.email, u.status, u.created_at,
+      (SELECT GROUP_CONCAT(name, ', ') FROM profiles p WHERE p.user_id = u.id) AS profile_names
+    FROM users u`;
+  const like = `%${q}%`;
+  const [rows, total] = await Promise.all([
+    q
+      ? env.DB.prepare(`${base} WHERE u.email LIKE ?1 OR u.id IN (SELECT user_id FROM profiles WHERE name LIKE ?1) ORDER BY u.created_at DESC LIMIT ?2 OFFSET ?3`).bind(like, limit, offset).all()
+      : env.DB.prepare(`${base} ORDER BY u.created_at DESC LIMIT ?1 OFFSET ?2`).bind(limit, offset).all(),
+    q
+      ? env.DB.prepare(`SELECT COUNT(*) AS n FROM users u WHERE u.email LIKE ?1 OR u.id IN (SELECT user_id FROM profiles WHERE name LIKE ?1)`).bind(like).first()
+      : env.DB.prepare(`SELECT COUNT(*) AS n FROM users`).first(),
+  ]);
+  return json({ total: total.n, users: rows.results });
+}
+
+/** POST /admin/users/status {ids: [], status: 'active'|'banned'} —— 批量封禁/解封（封禁同时吊销全部令牌） */
+export async function adminSetUserStatus(request, env) {
+  if (!requireAdmin(request, env)) return yerr(403, "需要 X-Admin-Token");
+  const body = await readJson(request);
+  const ids = Array.isArray(body?.ids) ? body.ids.filter((x) => typeof x === "string") : [];
+  const status = body?.status;
+  if (ids.length === 0) return yerr(400, "IllegalArgumentException: 需要 ids 非空数组");
+  if (status !== "active" && status !== "banned") return yerr(400, "IllegalArgumentException: status 必须是 active 或 banned");
+  await env.DB.prepare(`UPDATE users SET status = ? WHERE id IN (${placeholders(ids)})`).bind(status, ...ids).run();
+  if (status === "banned") {
+    // 封禁即踢下线：吊销全部有效令牌（refresh/validate 会随之失败）
+    await env.DB.prepare(`UPDATE tokens SET revoked = 1 WHERE user_id IN (${placeholders(ids)}) AND revoked = 0`).bind(...ids).run();
+  }
+  await audit(env, status === "banned" ? "admin_ban" : "admin_unban", {
+    request, actor: "admin", result: "ok", detail: { ids, count: ids.length },
+  });
+  return json({ updated: ids.length, status });
+}
+
+/** POST /admin/users/delete {ids: []} —— 批量删除用户（连带角色与令牌） */
+export async function adminDeleteUsers(request, env) {
+  if (!requireAdmin(request, env)) return yerr(403, "需要 X-Admin-Token");
+  const body = await readJson(request);
+  const ids = Array.isArray(body?.ids) ? body.ids.filter((x) => typeof x === "string") : [];
+  if (ids.length === 0) return yerr(400, "IllegalArgumentException: 需要 ids 非空数组");
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM tokens WHERE user_id IN (${placeholders(ids)})`).bind(...ids),
+    env.DB.prepare(`DELETE FROM sessions WHERE profile_id IN (SELECT id FROM profiles WHERE user_id IN (${placeholders(ids)}))`).bind(...ids),
+    env.DB.prepare(`DELETE FROM profiles WHERE user_id IN (${placeholders(ids)})`).bind(...ids),
+    env.DB.prepare(`DELETE FROM users WHERE id IN (${placeholders(ids)})`).bind(...ids),
+  ]);
+  await audit(env, "admin_user_delete", { request, actor: "admin", result: "ok", detail: { ids, count: ids.length } });
+  return json({ deleted: ids.length });
 }
 
 /** GET /admin/profiles?email= */

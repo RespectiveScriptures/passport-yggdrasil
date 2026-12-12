@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS users (
   id            TEXT PRIMARY KEY,              -- uuid, no hyphens
   email         TEXT NOT NULL UNIQUE COLLATE NOCASE,
   password_hash TEXT NOT NULL,                 -- pbkdf2$iter$salt_hex$hash_hex
+  status        TEXT NOT NULL DEFAULT 'active', -- active | banned（封禁：authenticate 拒绝 + 令牌吊销）
   created_at    INTEGER NOT NULL
 );
 

@@ -10,14 +10,14 @@ const BAD_CLIENT_TOKEN = "Invalid clientToken.";
 
 /** 按邮箱或角色名找用户，并选一个默认角色 */
 async function findUserWithDefaultProfile(env, username) {
-  let user = await env.DB.prepare(`SELECT id, email FROM users WHERE email = ?`).bind(username).first();
+  let user = await env.DB.prepare(`SELECT id, email, status FROM users WHERE email = ?`).bind(username).first();
   let profile = null;
   if (!user) {
     profile = await env.DB
       .prepare(`SELECT * FROM profiles WHERE name = ? COLLATE NOCASE LIMIT 1`)
       .bind(username)
       .first();
-    if (profile) user = await env.DB.prepare(`SELECT id, email FROM users WHERE id = ?`).bind(profile.user_id).first();
+    if (profile) user = await env.DB.prepare(`SELECT id, email, status FROM users WHERE id = ?`).bind(profile.user_id).first();
   }
   if (!user) return null;
   if (!profile) {
@@ -47,6 +47,11 @@ export async function authenticate(request, env) {
   if (!found) {
     await audit(env, "auth_fail", { request, actor: username, result: "deny", detail: { reason: "no such user" } });
     return yerr(403, INVALID_CREDENTIALS);
+  }
+  if (found.user.status === "banned") {
+    // 封禁账号：拒绝且不留模糊空间（密码是否正确不泄露）
+    await audit(env, "auth_fail", { request, actor: username, result: "deny", detail: { reason: "banned" } });
+    return yerr(403, "This account is banned.");
   }
 
   const userRow = await env.DB.prepare(`SELECT password_hash FROM users WHERE id = ?`).bind(found.user.id).first();
