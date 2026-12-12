@@ -2,17 +2,24 @@ name = "passport-yggdrasil"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
-# D1 数据库：先 `npx wrangler d1 create passport-yggdrasil`，把 database_id 换成命令输出
-[[d1_databases]]
-binding = "DB"
-database_name = "passport-yggdrasil"
-database_id = "95c4de9d-0d7a-4a16-8a87-04b891a1bfd6"
+# 每日 UTC 00:00 清理 30 天前的审计日志（src/index.js scheduled handler）
+[triggers]
+crons = ["0 0 * * *"]
 
 [vars]
 SERVER_NAME = "Qxwk Passport"
 # 皮肤域白名单（Yggdrasil 元数据 skinDomains），逗号分隔；域名需与材质 URL 实际域名一致
 SKIN_DOMAINS = "*.qxwkstudio.top"
+# Turnstile 前端 site key（公开注册页面渲染 widget 用；secret key 走 secret put TURNSTILE_SECRET_KEY）
+# 未配置 TURNSTILE_SECRET_KEY 时，公开注册端点 /authserver/register 返回 503（fail-closed）
+TURNSTILE_SITE_KEY = ""
 # 管理端点令牌走 secret：wrangler secret put ADMIN_TOKEN（不入明文配置）
+
+# D1 数据库：先 `npx wrangler d1 create passport-yggdrasil`，把 database_id 换成命令输出
+[[d1_databases]]
+binding = "DB"
+database_name = "passport-yggdrasil"
+database_id = "95c4de9d-0d7a-4a16-8a87-04b891a1bfd6"
 
 # 以下两项必须配置（材质签名密钥对，scripts/gen-keys.mjs 生成）：
 #   npx wrangler secret put PRIVATE_KEY_PEM   # 粘贴 PKCS#8 PEM 全文

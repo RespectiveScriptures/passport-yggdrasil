@@ -40,3 +40,15 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   count        INTEGER NOT NULL,
   window_start INTEGER NOT NULL                -- epoch ms，窗口起点
 );
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts     INTEGER NOT NULL,                     -- epoch ms
+  event  TEXT NOT NULL,                        -- auth_ok/auth_fail/join_ok/register_ok/admin_*/rate_limited...
+  ip     TEXT,                                 -- cf-connecting-ip
+  actor  TEXT,                                 -- email / profile uuid / "admin"
+  result TEXT NOT NULL DEFAULT 'ok',           -- ok | deny | error
+  detail TEXT                                  -- JSON（脱敏：绝不含密码/token 原文）
+);
+CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts);
+CREATE INDEX IF NOT EXISTS idx_audit_event ON audit_log(event);

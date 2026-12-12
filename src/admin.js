@@ -2,6 +2,7 @@
 import { json, yerr, readJson, requireAdmin, NAME_RE } from "./lib/helpers.js";
 import { createUser } from "./yggdrasil/authserver.js";
 import { uuidNoHyphen } from "./lib/crypto.js";
+import { audit } from "./lib/audit.js";
 
 /** POST /admin/users {email, password} */
 export async function adminCreateUser(request, env) {
@@ -12,6 +13,7 @@ export async function adminCreateUser(request, env) {
   }
   try {
     const id = await createUser(env, body.email, body.password);
+    await audit(env, "admin_user_create", { request, actor: "admin", detail: { email: body.email, userId: id } });
     return json({ id });
   } catch (e) {
     return yerr(409, String(e.message ?? e));
@@ -34,6 +36,7 @@ export async function adminCreateProfile(request, env) {
       .prepare(`INSERT INTO profiles (id, user_id, name, model, created_at) VALUES (?, ?, ?, ?, ?)`)
       .bind(id, user.id, body.name, model, Date.now())
       .run();
+    await audit(env, "admin_profile_create", { request, actor: "admin", detail: { email: body.email, profileId: id, name: body.name } });
     return json({ id, name: body.name });
   } catch (e) {
     return yerr(409, String(e.message ?? e));
@@ -54,6 +57,7 @@ export async function adminSetTextures(request, env) {
     .prepare(`UPDATE profiles SET skin_url = ?, cape_url = ?, model = ? WHERE id = ?`)
     .bind(skin, cape, model, row.id)
     .run();
+  await audit(env, "admin_textures", { request, actor: "admin", detail: { profile: row.name, skinUrl: skin, capeUrl: cape, model } });
   return json({ id: row.id, name: row.name, skin_url: skin, cape_url: cape, model });
 }
 

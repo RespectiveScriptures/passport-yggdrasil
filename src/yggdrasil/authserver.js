@@ -2,6 +2,7 @@
 // 规范: https://github.com/yushijinhun/authlib-injector/wiki/Yggdrasil-%E6%9C%8D%E5%8A%A1%E7%AB%AF%E6%8A%80%E6%9C%AF%E8%A7%84%E8%8C%83
 import { json, yerr, noContent, readJson, lookupToken, TOKEN_TTL_MS } from "../lib/helpers.js";
 import { hashPassword, verifyPassword, randomToken } from "../lib/crypto.js";
+import { audit } from "../lib/audit.js";
 
 const INVALID_CREDENTIALS = "Invalid credentials. Invalid username or password.";
 const BAD_TOKEN = "Invalid token.";
@@ -43,10 +44,14 @@ export async function authenticate(request, env) {
   }
   const { username, password, clientToken, requestUser } = body;
   const found = await findUserWithDefaultProfile(env, username);
-  if (!found) return yerr(403, INVALID_CREDENTIALS);
+  if (!found) {
+    await audit(env, "auth_fail", { request, actor: username, result: "deny", detail: { reason: "no such user" } });
+    return yerr(403, INVALID_CREDENTIALS);
+  }
 
   const userRow = await env.DB.prepare(`SELECT password_hash FROM users WHERE id = ?`).bind(found.user.id).first();
   if (!userRow || !(await verifyPassword(password, userRow.password_hash))) {
+    await audit(env, "auth_fail", { request, actor: username, result: "deny", detail: { reason: "bad password" } });
     return yerr(403, INVALID_CREDENTIALS);
   }
 
@@ -61,6 +66,7 @@ export async function authenticate(request, env) {
     )
     .bind(accessToken, found.user.id, found.profile?.id ?? null, ct, now, now + TOKEN_TTL_MS)
     .run();
+  await audit(env, "auth_ok", { request, actor: found.user.email, detail: { profile: found.profile?.name ?? null } });
   return authResponse(accessToken, ct, found.profile, found.user, Boolean(requestUser));
 }
 
@@ -69,7 +75,10 @@ export async function refresh(request, env) {
   const body = await readJson(request);
   if (!body || typeof body.accessToken !== "string") return yerr(400, BAD_TOKEN);
   const found = await lookupToken(env, body.accessToken);
-  if (!found) return yerr(403, BAD_TOKEN);
+  if (!found) {
+    await audit(env, "refresh_fail", { request, result: "deny", detail: { reason: "invalid token" } });
+    return yerr(403, BAD_TOKEN);
+  }
   if (body.clientToken !== undefined && body.clientToken !== null && body.clientToken !== found.row.client_token) {
     return yerr(403, BAD_CLIENT_TOKEN);
   }

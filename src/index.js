@@ -1,12 +1,14 @@
 // Passport Yggdrasil — 路由入口（Cloudflare Worker，零依赖）
 // 规范: https://github.com/yushijinhun/authlib-injector/wiki/Yggdrasil-服务端技术规范
-import { yerr } from "./lib/helpers.js";
+import { yerr, requireAdmin } from "./lib/helpers.js";
 import { rateLimit } from "./lib/ratelimit.js";
 import { normalizePem } from "./lib/sign.js";
 import { authenticate, refresh, validate, invalidate } from "./yggdrasil/authserver.js";
 import { join, hasJoined } from "./yggdrasil/sessionserver.js";
 import { queryProfiles, profileByUuid } from "./yggdrasil/profile.js";
 import { adminCreateUser, adminCreateProfile, adminSetTextures, adminListProfiles } from "./admin.js";
+import { register } from "./yggdrasil/register.js";
+import { audit, listAudit, cleanupAudit } from "./lib/audit.js";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -47,6 +49,10 @@ export default {
       return withCors(yerr(500, "Internal server error: " + String(e.message ?? e), "IllegalStateException"));
     }
   },
+  async scheduled(event, env, ctx) {
+    // 每日 UTC 00:00 清理 30 天前的审计日志
+    ctx.waitUntil(cleanupAudit(env, 30 * 86400_000).catch(() => {}));
+  },
 };
 
 async function route(request, env) {
@@ -72,17 +78,22 @@ async function route(request, env) {
     const limit = isAuth ? 15 : 30;
     try {
       const ok = await rateLimit(env, scope, ip, limit);
-      if (!ok) return yerr(429, "Too many requests. Please slow down.", "RateLimitException");
+      if (!ok) {
+        // 攻击/异常流量留痕（fail-open 之外的确定性 429 才到这）
+        await audit(env, "rate_limited", { request, ip, actor: isAuth ? "authserver" : "admin", result: "deny", detail: { path, limit } });
+        return yerr(429, "Too many requests. Please slow down.", "RateLimitException");
+      }
     } catch {
       // fail-open：限流存储异常时放行
     }
   }
 
-  // AuthServer
+  // AuthServer（register 为公开自助注册，Turnstile 保护；未配密钥时 503 fail-closed）
   if (method === "POST" && path === "/authserver/authenticate") return authenticate(request, env);
   if (method === "POST" && path === "/authserver/refresh") return refresh(request, env);
   if (method === "POST" && path === "/authserver/validate") return validate(request, env);
   if (method === "POST" && path === "/authserver/invalidate") return invalidate(request, env);
+  if (method === "POST" && path === "/authserver/register") return register(request, env);
 
   // SessionServer
   if (method === "POST" && path === "/sessionserver/session/minecraft/join") return join(request, env);
@@ -99,6 +110,12 @@ async function route(request, env) {
     if (method === "POST" && path === "/admin/profiles") return adminCreateProfile(request, env);
     if (method === "POST" && path === "/admin/textures") return adminSetTextures(request, env);
     if (method === "GET" && path === "/admin/profiles") return adminListProfiles(request, env);
+    if (method === "GET" && path === "/admin/audit") {
+      if (!requireAdmin(request, env)) return yerr(403, "需要 X-Admin-Token");
+      const u = new URL(request.url);
+      const rows = await listAudit(env, { limit: u.searchParams.get("limit"), event: u.searchParams.get("event") });
+      return Response.json(rows);
+    }
     return yerr(404, "Not found");
   }
 

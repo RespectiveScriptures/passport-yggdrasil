@@ -1,6 +1,7 @@
 // Yggdrasil SessionServer: join / hasJoined —— 进服验证的核心闭环
 import { json, yerr, noContent, readJson, lookupToken, UUID_RE, SESSION_TTL_MS } from "../lib/helpers.js";
 import { profilePayload } from "../lib/textures.js";
+import { audit } from "../lib/audit.js";
 
 /** POST /sessionserver/session/minecraft/join */
 export async function join(request, env) {
@@ -25,6 +26,7 @@ export async function join(request, env) {
     )
     .bind(serverId, profileId, now)
     .run();
+  await audit(env, "join_ok", { request, actor: profileId, detail: { serverId } });
   return noContent();
 }
 

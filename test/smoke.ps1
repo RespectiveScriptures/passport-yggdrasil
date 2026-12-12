@@ -68,7 +68,16 @@ try {
   Write-Host "  FAIL: 旧 token 仍有效，吊销未生效"
 } catch { Write-Host "  OK 旧 token 已吊销（403），新 accessToken=$($rf.accessToken.Substring(0,8))..." }
 
-Write-Host "== 11. 限流（错密码连发，应出现 429）=="
+Write-Host "== 11. 公开注册 fail-closed（未配 Turnstile 应 503）=="
+try {
+  $r12 = Invoke-WebRequest -Method Post -Uri "$BaseUrl/authserver/register" -Headers $H -Body (@{ email = "new-user@example.com"; password = "password-123"; name = "NewPlayer"; turnstileToken = "dummy" } | ConvertTo-Json) -UseBasicParsing
+  Write-Host "  FAIL: 未配 Turnstile 却注册成功（HTTP $($r12.StatusCode)）"
+} catch {
+  $c = $_.Exception.Response.StatusCode.value__
+  if ($c -eq 503) { Write-Host "  OK 注册端点 fail-closed（503，未启用）" } else { Write-Host "  WARN: HTTP $c（期待 503）" }
+}
+
+Write-Host "== 12. 限流（错密码连发，应出现 429）=="
 # D1 限流 15 次/60s；步骤 4/10 已用 2 次，这里连发 20 次必触发
 $codes = @()
 for ($i = 0; $i -lt 20; $i++) {
@@ -82,5 +91,14 @@ for ($i = 0; $i -lt 20; $i++) {
 $tooMany = ($codes | Where-Object { $_ -eq 429 }).Count
 if ($tooMany -gt 0) { Write-Host "  OK 限流生效（$tooMany 次 429，防撞库/数据洪流）" }
 else { Write-Host "  WARN: 未出现 429（限流未生效？）" }
+
+
+Write-Host "== 13. 审计留痕（应能看到 auth_fail/join_ok 等事件）=="
+try {
+  $audit = Invoke-RestMethod -Uri "$BaseUrl/admin/audit?limit=100" -Headers $A
+  $events = $audit | Group-Object event | ForEach-Object { "$($_.Name)x$($_.Count)" }
+  if ($audit.Count -gt 0) { Write-Host "  OK 审计 $($audit.Count) 条（$($events -join ' ')）" }
+  else { Write-Host "  WARN: 审计表为空" }
+} catch { Write-Host "  FAIL: /admin/audit 不可用（$($_.Exception.Message)）" }
 
 Write-Host "`n全部通过 ✔"
