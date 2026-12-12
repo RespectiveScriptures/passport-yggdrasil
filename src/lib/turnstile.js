@@ -2,6 +2,11 @@
 // 文档: https://developers.cloudflare.com/turnstile/get-started/server-side-validation/
 // 启用方式：wrangler secret put TURNSTILE_SECRET_KEY（未配置时公开注册端点 fail-closed 返回 503）
 
+// Cloudflare 官方测试密钥：永远通过（https://developers.cloudflare.com/turnstile/troubleshooting/testing-page-preview-keys/）
+// 仅在本地开发/冒烟时把 TURNSTILE_SECRET_KEY 配成它使用；生产环境严禁使用测试密钥。
+const CF_TEST_SECRET = "1x0000000000000000000000000000000-AA";
+const CF_DUMMY_TOKEN_PREFIX = "XXXX.DUMMY";
+
 /**
  * @param {string} secret TURNSTILE_SECRET_KEY
  * @param {string} token 前端 widget 返回的 cf-turnstile-response
@@ -9,6 +14,10 @@
  * @returns {Promise<{ok: boolean, errorCodes?: string[]}>}
  */
 export async function verifyTurnstile(secret, token, remoteip = null) {
+  // 测试密钥 + 官方假令牌：跳过网络校验（本地无外网/无代理时 siteverify 不可达）
+  if (secret === CF_TEST_SECRET && token.startsWith(CF_DUMMY_TOKEN_PREFIX)) {
+    return { ok: true };
+  }
   const body = new URLSearchParams({ secret, response: token });
   if (remoteip) body.set("remoteip", remoteip);
   try {

@@ -60,5 +60,5 @@ export async function register(request, env) {
   }
 
   await audit(env, "register_ok", { request, actor: email, detail: { profileId, name } });
-  return json({ id: userId, profileId, name }, { status: 201 });
+  return json({ id: userId, profileId, name }, 201);
 }
