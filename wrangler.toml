@@ -6,14 +6,13 @@ compatibility_date = "2026-12-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "passport-yggdrasil"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "95c4de9d-0d7a-4a16-8a87-04b891a1bfd6"
 
 [vars]
 SERVER_NAME = "Qxwk Passport"
 # 皮肤域白名单（Yggdrasil 元数据 skinDomains），逗号分隔；域名需与材质 URL 实际域名一致
 SKIN_DOMAINS = "*.qxwkstudio.top"
-# 管理端点令牌（第一版独立账号体系用）。生产建议: npx wrangler secret put ADMIN_TOKEN
-ADMIN_TOKEN = "CHANGE_ME_ADMIN_TOKEN"
+# 管理端点令牌走 secret：wrangler secret put ADMIN_TOKEN（不入明文配置）
 
 # 以下两项必须配置（材质签名密钥对，scripts/gen-keys.mjs 生成）：
 #   npx wrangler secret put PRIVATE_KEY_PEM   # 粘贴 PKCS#8 PEM 全文
