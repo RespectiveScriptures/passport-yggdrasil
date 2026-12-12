@@ -39,7 +39,9 @@ export async function adminCreateProfile(request, env) {
     await audit(env, "admin_profile_create", { request, actor: "admin", detail: { email: body.email, profileId: id, name: body.name } });
     return json({ id, name: body.name });
   } catch (e) {
-    return yerr(409, String(e.message ?? e));
+    const msg = String(e.message ?? e);
+    if (/UNIQUE constraint failed: profiles\.name/i.test(msg)) return yerr(409, `此名字已被占用：${body.name}`);
+    return yerr(409, msg);
   }
 }
 
@@ -224,7 +226,9 @@ export async function adminUpdateProfile(request, env) {
     });
     return json({ id, updated: 1 });
   } catch (e) {
-    return yerr(409, String(e.message ?? e));
+    const msg = String(e.message ?? e);
+    if (/UNIQUE constraint failed: profiles\.name/i.test(msg)) return yerr(409, `此名字已被占用：${body.name}`);
+    return yerr(409, msg);
   }
 }
 
