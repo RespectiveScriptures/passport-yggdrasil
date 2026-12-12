@@ -1,6 +1,7 @@
 // Passport Yggdrasil — 路由入口（Cloudflare Worker，零依赖）
 // 规范: https://github.com/yushijinhun/authlib-injector/wiki/Yggdrasil-服务端技术规范
 import { yerr } from "./lib/helpers.js";
+import { rateLimit } from "./lib/ratelimit.js";
 import { normalizePem } from "./lib/sign.js";
 import { authenticate, refresh, validate, invalidate } from "./yggdrasil/authserver.js";
 import { join, hasJoined } from "./yggdrasil/sessionserver.js";
@@ -56,6 +57,25 @@ async function route(request, env) {
   // 根元数据（仅 GET）
   if (method === "GET" && (path === "/" || path === "/yggdrasil" || path === "/yggdrasil/")) {
     return Response.json(metadata(env));
+  }
+
+  // 应用层限流（D1 确定性计数，CF 免费版 Rate Limit binding 实测 burst 不生效）：
+  //   auth 组（authenticate/refresh/invalidate）15 次/60s —— 防撞库
+  //   admin 组 30 次/60s —— 防暴力猜管理令牌
+  //   join/hasJoined/profiles 为 MC 服务端高频正常流量，不限，靠 CF 平台层 DDoS 防护兜底
+  // D1 检查失败时 fail-open（放行）：限流不可用不能拖垮主服务
+  const isAuth = path.startsWith("/authserver/");
+  const isAdmin = path.startsWith("/admin/");
+  if (isAuth || isAdmin) {
+    const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
+    const scope = isAuth ? "auth" : "admin";
+    const limit = isAuth ? 15 : 30;
+    try {
+      const ok = await rateLimit(env, scope, ip, limit);
+      if (!ok) return yerr(429, "Too many requests. Please slow down.", "RateLimitException");
+    } catch {
+      // fail-open：限流存储异常时放行
+    }
   }
 
   // AuthServer

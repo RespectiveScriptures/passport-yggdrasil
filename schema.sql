@@ -34,3 +34,9 @@ CREATE TABLE IF NOT EXISTS sessions (
   profile_id TEXT NOT NULL REFERENCES profiles(id),
   created_at INTEGER NOT NULL                  -- hasJoined 成功后删除该行（一次性）
 );
+
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key          TEXT PRIMARY KEY,               -- 如 "auth:1.2.3.4"
+  count        INTEGER NOT NULL,
+  window_start INTEGER NOT NULL                -- epoch ms，窗口起点
+);

@@ -18,3 +18,6 @@ SKIN_DOMAINS = "*.qxwkstudio.top"
 #   npx wrangler secret put PRIVATE_KEY_PEM   # 粘贴 PKCS#8 PEM 全文
 #   npx wrangler secret put PUBLIC_KEY_PEM    # 粘贴 SPKI PEM 全文
 # 本地开发可临时写进 .dev.vars（勿提交）
+#
+# 限流说明：CF 免费版 Rate Limiting binding 为近似计数、burst 实测不生效，
+# 已改用 D1 rate_limits 表确定性计数（src/lib/ratelimit.js，15 次/60s 防撞库）。

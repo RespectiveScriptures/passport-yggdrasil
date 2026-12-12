@@ -68,4 +68,19 @@ try {
   Write-Host "  FAIL: 旧 token 仍有效，吊销未生效"
 } catch { Write-Host "  OK 旧 token 已吊销（403），新 accessToken=$($rf.accessToken.Substring(0,8))..." }
 
+Write-Host "== 11. 限流（错密码连发，应出现 429）=="
+# D1 限流 15 次/60s；步骤 4/10 已用 2 次，这里连发 20 次必触发
+$codes = @()
+for ($i = 0; $i -lt 20; $i++) {
+  try {
+    $r = Invoke-WebRequest -Method Post -Uri "$BaseUrl/authserver/authenticate" -Headers $H -Body (@{ username = $Email; password = "definitely-wrong-$i" } | ConvertTo-Json) -UseBasicParsing
+    $codes += $r.StatusCode
+  } catch {
+    $codes += $_.Exception.Response.StatusCode.value__
+  }
+}
+$tooMany = ($codes | Where-Object { $_ -eq 429 }).Count
+if ($tooMany -gt 0) { Write-Host "  OK 限流生效（$tooMany 次 429，防撞库/数据洪流）" }
+else { Write-Host "  WARN: 未出现 429（限流未生效？）" }
+
 Write-Host "`n全部通过 ✔"
