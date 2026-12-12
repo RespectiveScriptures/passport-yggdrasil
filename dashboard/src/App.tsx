@@ -4,7 +4,10 @@
 // 鉴权：X-Admin-Token（localStorage 记忆，仅本机）
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { GlassButton, GlassCard, GlassCounter } from "@/components/liquid-glass";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Settings01Icon } from "@hugeicons/core-free-icons";
+
+import { GlassButton, GlassCard, GlassCounter, GlassSlideToConfirm } from "@/components/liquid-glass";
 import {
   GlassDialog,
   GlassDialogClose,
@@ -178,13 +181,220 @@ function EditDialog({
 
 const PAGE_SIZE = 50;
 
+type BulkAction = "banned" | "active" | "delete";
+
+const ACTION_TEXT: Record<BulkAction, { verb: string; title: (n: number) => string; desc: string; danger: boolean }> = {
+  banned: {
+    verb: "封禁",
+    title: (n) => `确认封禁 ${n} 个账号？`,
+    desc: "封禁后账号无法登录，现有令牌立即失效。",
+    danger: false,
+  },
+  active: {
+    verb: "解封",
+    title: (n) => `确认解封 ${n} 个账号？`,
+    desc: "解封后账号可正常登录，需重新登录获取令牌。",
+    danger: false,
+  },
+  delete: {
+    verb: "删除",
+    title: (n) => `确认永久删除 ${n} 个账号？`,
+    desc: "将连带删除角色与令牌，此操作不可恢复。",
+    danger: true,
+  },
+};
+
+/* 二次确认弹窗（滑动确认） */
+function ConfirmDialog({
+  pending,
+  busy,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  pending: { action: BulkAction; users: UserRow[] };
+  busy: boolean;
+  error: string;
+  onCancel: () => void;
+  onConfirm: () => Promise<void>;
+}) {
+  const meta = ACTION_TEXT[pending.action];
+  const n = pending.users.length;
+  return (
+    <GlassDialog open onOpenChange={(open) => !open && !busy && onCancel()}>
+      <GlassDialogContent>
+        <GlassDialogTitle>{meta.title(n)}</GlassDialogTitle>
+        <GlassDialogDescription>{meta.desc}</GlassDialogDescription>
+        <div className="flex min-h-0 flex-col gap-1 overflow-y-auto text-sm text-neutral-700">
+          {pending.users.slice(0, 6).map((u) => (
+            <div key={u.id} className="truncate">
+              {u.email}
+            </div>
+          ))}
+          {n > 6 && <div className="text-neutral-500">… 还有 {n - 6} 个</div>}
+        </div>
+        {error && <div className="text-sm text-red-600">{error}</div>}
+        <div className="-mx-2 mt-1 flex flex-col gap-2">
+          <GlassSlideToConfirm
+            pendingLabel="处理中"
+            successLabel={`已${meta.verb}`}
+            onConfirm={() => onConfirm()}
+            onConfirmError={() => undefined}
+            fillClassName={meta.danger ? "bg-red-500/85 text-white" : "bg-neutral-900/85 text-white"}
+            className="w-full"
+          >
+            滑动确认{meta.verb}
+          </GlassSlideToConfirm>
+          <GlassDialogClose className="h-10!">取消</GlassDialogClose>
+        </div>
+      </GlassDialogContent>
+    </GlassDialog>
+  );
+}
+
+/* 创建账号弹窗：建用户 + 可选建一个初始角色 */
+function CreateDialog({
+  token,
+  onClose,
+  onSaved,
+}: {
+  token: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await api(token, "/admin/users", { method: "POST", body: JSON.stringify({ email, password }) });
+      if (name.trim()) {
+        await api(token, "/admin/profiles", { method: "POST", body: JSON.stringify({ email, name: name.trim() }) });
+      }
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <GlassDialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <GlassDialogContent>
+        <GlassDialogTitle>创建账号</GlassDialogTitle>
+        <GlassDialogDescription>密码至少 8 位；角色名可留空，之后在列表里再建。</GlassDialogDescription>
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+          <label className="flex flex-col gap-1 text-sm text-neutral-700">
+            邮箱
+            <input
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="rounded-xl border border-black/10 bg-white/60 px-3 py-2 text-sm outline-none focus:border-black/20"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-neutral-700">
+            初始密码
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="至少 8 位"
+              className="rounded-xl border border-black/10 bg-white/60 px-3 py-2 text-sm outline-none focus:border-black/20"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-neutral-700">
+            初始角色名（可选，MC 规则：字母/数字/下划线，≤16 字）
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="rounded-xl border border-black/10 bg-white/60 px-3 py-2 text-sm outline-none focus:border-black/20"
+            />
+          </label>
+          {error && <div className="text-sm text-red-600">{error}</div>}
+        </div>
+        <GlassDialogFooter>
+          <GlassDialogClose>取消</GlassDialogClose>
+          <GlassButton size="sm" disabled={busy || !email.trim() || password.length < 8} onClick={() => void save()} className="rounded-xl">
+            {busy ? "创建中…" : "创建"}
+          </GlassButton>
+        </GlassDialogFooter>
+      </GlassDialogContent>
+    </GlassDialog>
+  );
+}
+
+/* 行右键菜单 */
+function RowMenu({
+  menu,
+  onClose,
+  onEdit,
+  onAction,
+}: {
+  menu: { user: UserRow; x: number; y: number };
+  onClose: () => void;
+  onEdit: (user: UserRow) => void;
+  onAction: (action: BulkAction, user: UserRow) => void;
+}) {
+  useEffect(() => {
+    const close = () => onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("mousedown", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+
+  const left = Math.min(menu.x, window.innerWidth - 200);
+  const top = Math.min(menu.y, window.innerHeight - 210);
+  const item = "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-neutral-700 hover:bg-black/5";
+  return (
+    <div
+      className="fixed z-50"
+      style={{ left, top }}
+      onMouseDown={(e) => e.stopPropagation()}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <GlassCard className="flex w-44 flex-col gap-0.5 rounded-2xl p-1.5">
+        <button className={item} onClick={() => onEdit(menu.user)}>
+          编辑
+        </button>
+        <button className={item} onClick={() => onAction("active", menu.user)}>
+          解封
+        </button>
+        <button className={item} onClick={() => onAction("banned", menu.user)}>
+          封禁
+        </button>
+        <button className={`${item} text-red-600`} onClick={() => onAction("delete", menu.user)}>
+          删除
+        </button>
+      </GlassCard>
+    </div>
+  );
+}
+
 function UsersView({ token }: { token: string }) {
   const [q, setQ] = useState("");
   const [page, setPage] = useState<UsersPage | null>(null);
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<UserRow | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [pending, setPending] = useState<{ action: BulkAction; users: UserRow[] } | null>(null);
+  const [menu, setMenu] = useState<{ user: UserRow; x: number; y: number } | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const debounce = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -225,30 +435,26 @@ function UsersView({ token }: { token: string }) {
     setSelected(next);
   };
 
-  const bulk = async (action: "banned" | "active" | "delete") => {
-    const ids = [...selected];
-    if (ids.length === 0) return;
-    const verb = action === "delete" ? "永久删除" : action === "banned" ? "封禁" : "解封";
-    if (!window.confirm(`确定${verb}选中的 ${ids.length} 个账号？${action === "delete" ? "该操作不可恢复（连带角色与令牌）。" : ""}`)) return;
-    setBusy(true);
-    setError("");
-    try {
-      await api(token, action === "delete" ? "/admin/users/delete" : "/admin/users/status", {
-        method: "POST",
-        body: JSON.stringify(action === "delete" ? { ids } : { ids, status: action }),
-      });
-      setSelected(new Set());
-      await fetchData(q, offset);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
+  const requestBulk = (action: BulkAction) => {
+    const users = rows.filter((r) => selected.has(r.id));
+    if (users.length === 0) {
+      setNotice("");
+      setError("请先勾选账号，或右键单行操作");
+      return;
     }
+    setError("");
+    setPending({ action, users });
+  };
+
+  const requestRow = (action: BulkAction, user: UserRow) => {
+    setMenu(null);
+    setError("");
+    setPending({ action, users: [user] });
   };
 
   return (
     <section className="flex flex-col gap-4">
-      <GlassCard className="rounded-2xl p-4">
+      <GlassCard className="flex items-center gap-3 rounded-2xl p-4">
         <input
           value={q}
           onChange={(e) => {
@@ -256,11 +462,15 @@ function UsersView({ token }: { token: string }) {
             setOffset(0);
           }}
           placeholder="搜索邮箱或角色名…"
-          className="w-full rounded-xl border border-black/10 bg-white/60 px-4 py-2.5 text-sm outline-none backdrop-blur-md placeholder:text-neutral-400 focus:border-black/20"
+          className="min-w-0 flex-1 rounded-xl border border-black/10 bg-white/60 px-4 py-2.5 text-sm outline-none backdrop-blur-md placeholder:text-neutral-400 focus:border-black/20"
         />
+        <GlassButton size="sm" onClick={() => setCreating(true)} className="rounded-xl">
+          + 添加账号
+        </GlassButton>
       </GlassCard>
 
       {error && <GlassCard className="rounded-2xl border border-red-200/60 p-4 text-sm text-red-700">{error}</GlassCard>}
+      {!error && notice && <GlassCard className="rounded-2xl border border-emerald-200/60 p-4 text-sm text-emerald-700">{notice}</GlassCard>}
 
       <GlassCard className="rounded-2xl p-0">
         <table className="w-full text-sm">
@@ -273,12 +483,19 @@ function UsersView({ token }: { token: string }) {
               <th className="p-3">角色</th>
               <th className="p-3">状态</th>
               <th className="p-3">注册时间</th>
-              <th className="p-3 w-20">操作</th>
+              <th className="p-3 w-16">操作</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((u) => (
-              <tr key={u.id} className="border-b border-black/5 last:border-0 hover:bg-white/40">
+              <tr
+                key={u.id}
+                className="border-b border-black/5 last:border-0 hover:bg-white/40"
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setMenu({ user: u, x: e.clientX, y: e.clientY });
+                }}
+              >
                 <td className="p-3">
                   <input
                     type="checkbox"
@@ -300,8 +517,14 @@ function UsersView({ token }: { token: string }) {
                 </td>
                 <td className="p-3 text-neutral-500 text-xs">{new Date(u.created_at).toLocaleString("zh-CN")}</td>
                 <td className="p-3">
-                  <GlassButton size="sm" onClick={() => setEditing(u)} className="rounded-lg">
-                    编辑
+                  <GlassButton
+                    size="sm"
+                    onClick={() => setEditing(u)}
+                    title="编辑（或右键该行更多操作）"
+                    className="rounded-lg px-2.5"
+                    aria-label="编辑"
+                  >
+                    <HugeiconsIcon icon={Settings01Icon} size={16} strokeWidth={1.8} />
                   </GlassButton>
                 </td>
               </tr>
@@ -318,13 +541,13 @@ function UsersView({ token }: { token: string }) {
       </GlassCard>
 
       <div className="flex flex-wrap items-center gap-3">
-        <GlassButton size="sm" onClick={() => void bulk("banned")} className="rounded-xl">
+        <GlassButton size="sm" onClick={() => requestBulk("banned")} className="rounded-xl">
           封禁{selected.size > 0 ? `（${selected.size}）` : ""}
         </GlassButton>
-        <GlassButton size="sm" onClick={() => void bulk("active")} className="rounded-xl">
+        <GlassButton size="sm" onClick={() => requestBulk("active")} className="rounded-xl">
           解封{selected.size > 0 ? `（${selected.size}）` : ""}
         </GlassButton>
-        <GlassButton size="sm" onClick={() => void bulk("delete")} className="rounded-xl !bg-red-500/80">
+        <GlassButton size="sm" onClick={() => requestBulk("delete")} className="rounded-xl !bg-red-500/80">
           删除{selected.size > 0 ? `（${selected.size}）` : ""}
         </GlassButton>
         <div className="ml-auto flex items-center gap-2 text-sm text-neutral-600">
@@ -351,8 +574,60 @@ function UsersView({ token }: { token: string }) {
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
+            setNotice("已保存修改");
             void fetchData(q, offset);
           }}
+        />
+      )}
+
+      {creating && (
+        <CreateDialog
+          token={token}
+          onClose={() => setCreating(false)}
+          onSaved={() => {
+            setCreating(false);
+            setNotice("账号已创建");
+            void fetchData(q, offset);
+          }}
+        />
+      )}
+
+      {pending && (
+        <ConfirmDialog
+          pending={pending}
+          busy={busy}
+          error={error}
+          onCancel={() => setPending(null)}
+          onConfirm={async () => {
+            if (!pending) return;
+            const ids = pending.users.map((u) => u.id);
+            setError("");
+            try {
+              await api(token, pending.action === "delete" ? "/admin/users/delete" : "/admin/users/status", {
+                method: "POST",
+                body: JSON.stringify(pending.action === "delete" ? { ids } : { ids, status: pending.action }),
+              });
+              setNotice(`已${ACTION_TEXT[pending.action].verb} ${ids.length} 个账号`);
+              setPending(null);
+              setSelected(new Set());
+              await fetchData(q, offset);
+            } catch (e) {
+              setError(e instanceof Error ? e.message : String(e));
+              throw e; // 让滑动条弹回
+            }
+          }}
+        />
+      )}
+
+      {menu && (
+        <RowMenu
+          menu={menu}
+          onClose={() => setMenu(null)}
+          onEdit={(user) => {
+            setMenu(null);
+            setEditing(user);
+          }}
+          onAction={requestRow}
         />
       )}
     </section>
@@ -422,33 +697,34 @@ export default function App() {
   }
 
   return (
-    <main className="mx-auto flex max-w-4xl flex-col gap-6 p-6">
-      <header className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-neutral-900">Qxwk Passport</h1>
-          <p className="text-sm text-neutral-600">{loading ? "加载中…" : "Yggdrasil 管理面板"}</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <nav className="flex gap-1 rounded-full border border-black/10 bg-white/40 p-1 backdrop-blur-md">
-            {(
-              [
-                ["overview", "总览"],
-                ["users", "用户管理"],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                onClick={() => setView(key)}
-                className={`rounded-full px-4 py-1.5 text-sm font-medium transition ${
-                  view === key ? "bg-neutral-900 text-white" : "text-neutral-600 hover:text-neutral-900"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
-          <GlassButton size="sm" onClick={() => void load(token)}>
-            刷新
+    <div className="mx-auto flex min-h-screen w-full max-w-6xl gap-6 p-6">
+      {/* 左侧栏 */}
+      <aside className="flex w-52 shrink-0 flex-col gap-4">
+        <GlassCard className="rounded-2xl p-4">
+          <h1 className="text-lg font-semibold tracking-tight text-neutral-900">Qxwk Passport</h1>
+          <p className="text-xs text-neutral-500">Yggdrasil 管理面板</p>
+        </GlassCard>
+        <nav className="flex flex-col gap-1 rounded-2xl border border-black/10 bg-white/40 p-2 backdrop-blur-md">
+          {(
+            [
+              ["overview", "总览"],
+              ["users", "用户管理"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => setView(key)}
+              className={`rounded-xl px-4 py-2.5 text-left text-sm font-medium transition ${
+                view === key ? "bg-neutral-900 text-white" : "text-neutral-600 hover:bg-black/5 hover:text-neutral-900"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+        <div className="mt-auto flex flex-col gap-2">
+          <GlassButton size="sm" onClick={() => void load(token)} className="rounded-xl">
+            刷新数据
           </GlassButton>
           <GlassButton
             size="sm"
@@ -458,13 +734,23 @@ export default function App() {
               setToken("");
               setDraft("");
             }}
+            className="rounded-xl"
           >
             退出
           </GlassButton>
         </div>
-      </header>
+      </aside>
 
-      {error && <GlassCard className="rounded-2xl border border-red-200/60 p-4 text-sm text-red-700">{error}</GlassCard>}
+      {/* 右侧内容 */}
+      <main className="flex min-w-0 flex-1 flex-col gap-6">
+        <header className="flex items-center justify-between">
+          <h2 className="text-xl font-semibold tracking-tight text-neutral-900">
+            {view === "overview" ? "服务总览" : "用户管理"}
+          </h2>
+          {loading && <span className="text-sm text-neutral-500">加载中…</span>}
+        </header>
+
+        {error && <GlassCard className="rounded-2xl border border-red-200/60 p-4 text-sm text-red-700">{error}</GlassCard>}
 
       {view === "overview" && (
         <>
@@ -506,6 +792,7 @@ export default function App() {
       )}
 
       {view === "users" && <UsersView token={token} />}
-    </main>
+      </main>
+    </div>
   );
 }
