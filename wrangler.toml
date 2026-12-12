@@ -18,7 +18,7 @@ SERVER_NAME = "Qxwk Passport"
 SKIN_DOMAINS = "*.qxwkstudio.top"
 # Turnstile 前端 site key（公开注册页面渲染 widget 用；secret key 走 secret put TURNSTILE_SECRET_KEY）
 # 未配置 TURNSTILE_SECRET_KEY 时，公开注册端点 /authserver/register 返回 503（fail-closed）
-TURNSTILE_SITE_KEY = ""
+TURNSTILE_SITE_KEY = "1x00000000000000000000AA"
 # 管理端点令牌走 secret：wrangler secret put ADMIN_TOKEN（不入明文配置）
 
 # D1 数据库：先 `npx wrangler d1 create passport-yggdrasil`，把 database_id 换成命令输出
