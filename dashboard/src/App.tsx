@@ -5,6 +5,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { GlassButton, GlassCard, GlassCounter } from "@/components/liquid-glass";
+import {
+  GlassDialog,
+  GlassDialogClose,
+  GlassDialogContent,
+  GlassDialogDescription,
+  GlassDialogFooter,
+  GlassDialogTitle,
+} from "@/components/liquid-glass/glass-dialog";
 
 const TOKEN_KEY = "qxwk-panel-admin-token";
 
@@ -30,6 +38,8 @@ type UserRow = {
 
 type UsersPage = { total: number; users: UserRow[] };
 
+type ProfileRow = { id: string; name: string; model: string; skin_url: string | null; cape_url: string | null };
+
 async function api<T>(token: string, path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -53,6 +63,117 @@ function StatCard({ label, value, hint, tone }: { label: string; value: number; 
   );
 }
 
+/* ---------------- 编辑账号弹窗 ---------------- */
+
+function EditDialog({
+  token,
+  user,
+  onClose,
+  onSaved,
+}: {
+  token: string;
+  user: UserRow;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [email, setEmail] = useState(user.email);
+  const [password, setPassword] = useState("");
+  const [profiles, setProfiles] = useState<ProfileRow[]>([]);
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const rows = await api<ProfileRow[]>(token, `/admin/profiles?email=${encodeURIComponent(user.email)}`);
+        if (!alive) return;
+        setProfiles(rows);
+        setNames(Object.fromEntries(rows.map((r) => [r.id, r.name])));
+      } catch (e) {
+        if (alive) setError(e instanceof Error ? e.message : String(e));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [token, user.email]);
+
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const body: Record<string, string> = { id: user.id };
+      if (email.trim() && email.trim() !== user.email) body.email = email.trim();
+      if (password) body.password = password;
+      if (body.email || body.password) {
+        await api(token, "/admin/users/update", { method: "POST", body: JSON.stringify(body) });
+      }
+      for (const p of profiles) {
+        const next = (names[p.id] ?? p.name).trim();
+        if (next && next !== p.name) {
+          await api(token, "/admin/profiles/update", { method: "POST", body: JSON.stringify({ id: p.id, name: next }) });
+        }
+      }
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <GlassDialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <GlassDialogContent>
+        <GlassDialogTitle>编辑账号</GlassDialogTitle>
+        <GlassDialogDescription>
+          {user.email}
+          {password ? " · 保存后将吊销该账号全部令牌，需重新登录" : ""}
+        </GlassDialogDescription>
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+          <label className="flex flex-col gap-1 text-sm text-neutral-700">
+            邮箱
+            <input
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="rounded-xl border border-black/10 bg-white/60 px-3 py-2 text-sm outline-none focus:border-black/20"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-neutral-700">
+            新密码（留空则不改）
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="至少 8 位"
+              className="rounded-xl border border-black/10 bg-white/60 px-3 py-2 text-sm outline-none focus:border-black/20"
+            />
+          </label>
+          {profiles.map((p) => (
+            <label key={p.id} className="flex flex-col gap-1 text-sm text-neutral-700">
+              角色名（{p.model}）
+              <input
+                value={names[p.id] ?? p.name}
+                onChange={(e) => setNames({ ...names, [p.id]: e.target.value })}
+                className="rounded-xl border border-black/10 bg-white/60 px-3 py-2 text-sm outline-none focus:border-black/20"
+              />
+            </label>
+          ))}
+          {error && <div className="text-sm text-red-600">{error}</div>}
+        </div>
+        <GlassDialogFooter>
+          <GlassDialogClose>取消</GlassDialogClose>
+          <GlassButton size="sm" onClick={() => void save()} className="rounded-xl">
+            {busy ? "保存中…" : "保存"}
+          </GlassButton>
+        </GlassDialogFooter>
+      </GlassDialogContent>
+    </GlassDialog>
+  );
+}
+
 /* ---------------- 用户管理页 ---------------- */
 
 const PAGE_SIZE = 50;
@@ -62,6 +183,7 @@ function UsersView({ token }: { token: string }) {
   const [page, setPage] = useState<UsersPage | null>(null);
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [editing, setEditing] = useState<UserRow | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const debounce = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -151,6 +273,7 @@ function UsersView({ token }: { token: string }) {
               <th className="p-3">角色</th>
               <th className="p-3">状态</th>
               <th className="p-3">注册时间</th>
+              <th className="p-3 w-20">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -176,11 +299,16 @@ function UsersView({ token }: { token: string }) {
                   </span>
                 </td>
                 <td className="p-3 text-neutral-500 text-xs">{new Date(u.created_at).toLocaleString("zh-CN")}</td>
+                <td className="p-3">
+                  <GlassButton size="sm" onClick={() => setEditing(u)} className="rounded-lg">
+                    编辑
+                  </GlassButton>
+                </td>
               </tr>
             ))}
             {rows.length === 0 && !busy && (
               <tr>
-                <td colSpan={5} className="p-8 text-center text-sm text-neutral-400">
+                <td colSpan={6} className="p-8 text-center text-sm text-neutral-400">
                   没有匹配的账号
                 </td>
               </tr>
@@ -215,6 +343,18 @@ function UsersView({ token }: { token: string }) {
           </GlassButton>
         </div>
       </div>
+
+      {editing && (
+        <EditDialog
+          token={token}
+          user={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            void fetchData(q, offset);
+          }}
+        />
+      )}
     </section>
   );
 }

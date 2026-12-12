@@ -20,6 +20,14 @@
 | GET | `/sessionserver/session/minecraft/profile/:uuid` | 查角色（含签名材质） | 启动器 / 服务端 |
 | POST | `/api/profiles/minecraft` | 按名字批量查 UUID（≤10） | 启动器 |
 | POST | `/admin/users`、`/admin/profiles`、`/admin/textures` | 建用户 / 角色 / 设材质（`X-Admin-Token`） | 管理脚本 |
+| GET | `/admin/stats` | 面板统计（账号/封禁/今日注册/令牌/24h 审计） | 管理面板 |
+| GET | `/admin/users?q=&limit=&offset=` | 用户列表 + 搜索（邮箱/角色名） | 管理面板 |
+| POST | `/admin/users/status` | 批量封禁/解封（封禁即吊销令牌） | 管理面板 |
+| POST | `/admin/users/delete` | 批量删除用户（连带角色与令牌） | 管理面板 |
+| POST | `/admin/users/update` | 改邮箱 / 重置密码（改密即吊销令牌） | 管理面板 |
+| POST | `/admin/profiles/update` | 改角色名 / 模型（UUID 不变） | 管理面板 |
+
+管理面板：部署后访问 `https://<域名>/panel/`，输入 `ADMIN_TOKEN` 进入（`X-Admin-Token` 走 header，令牌只存本机 localStorage）。
 
 密码 PBKDF2-SHA256（10 万轮）；材质签名 RSASSA-PKCS1-v1_5 + SHA-1（Yggdrasil 标准）。
 会话一次性：`join` 后 `hasJoined` 成功即销毁，60 秒窗口。
@@ -74,7 +82,8 @@ powershell -File ./test/smoke.ps1 -BaseUrl https://passport-yggdrasil.<你的子
 src/index.js        路由入口 + CORS + 根元数据
 src/yggdrasil/      authserver / sessionserver / profile
 src/lib/            crypto(PBKDF2) / sign(RSA-SHA1) / textures / helpers
-src/admin.js        第一版账号管理
+src/admin.js        第一版账号管理 + 面板 API（统计/列表/封禁/删除/改资料）
+dashboard/          管理面板（React 19 + liquid-glass；构建产物 dist/panel 由 Worker assets 托管）
 schema.sql          D1 建表
 scripts/gen-keys.mjs  签名密钥对生成
 test/smoke.ps1      端到端冒烟测试

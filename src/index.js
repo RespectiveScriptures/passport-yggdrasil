@@ -6,7 +6,7 @@ import { normalizePem } from "./lib/sign.js";
 import { authenticate, refresh, validate, invalidate } from "./yggdrasil/authserver.js";
 import { join, hasJoined } from "./yggdrasil/sessionserver.js";
 import { queryProfiles, profileByUuid } from "./yggdrasil/profile.js";
-import { adminCreateUser, adminCreateProfile, adminSetTextures, adminListProfiles, adminStats, adminListUsers, adminSetUserStatus, adminDeleteUsers } from "./admin.js";
+import { adminCreateUser, adminCreateProfile, adminSetTextures, adminListProfiles, adminStats, adminListUsers, adminSetUserStatus, adminDeleteUsers, adminUpdateUser, adminUpdateProfile } from "./admin.js";
 import { register } from "./yggdrasil/register.js";
 import { audit, listAudit, cleanupAudit } from "./lib/audit.js";
 
@@ -113,6 +113,8 @@ async function route(request, env) {
     if (method === "GET" && path === "/admin/users") return adminListUsers(request, env);
     if (method === "POST" && path === "/admin/users/status") return adminSetUserStatus(request, env);
     if (method === "POST" && path === "/admin/users/delete") return adminDeleteUsers(request, env);
+    if (method === "POST" && path === "/admin/users/update") return adminUpdateUser(request, env);
+    if (method === "POST" && path === "/admin/profiles/update") return adminUpdateProfile(request, env);
     if (method === "GET" && path === "/admin/profiles") return adminListProfiles(request, env);
     if (method === "GET" && path === "/admin/audit") {
       if (!requireAdmin(request, env)) return yerr(403, "需要 X-Admin-Token");

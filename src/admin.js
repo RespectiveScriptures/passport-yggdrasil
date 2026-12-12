@@ -1,7 +1,7 @@
 // 管理端点：建用户 / 建角色 / 设材质（第一版独立账号体系；正式接入通行证主库后逐步替换）
 import { json, yerr, readJson, requireAdmin, NAME_RE } from "./lib/helpers.js";
 import { createUser } from "./yggdrasil/authserver.js";
-import { uuidNoHyphen } from "./lib/crypto.js";
+import { uuidNoHyphen, hashPassword } from "./lib/crypto.js";
 import { audit } from "./lib/audit.js";
 
 /** POST /admin/users {email, password} */
@@ -154,6 +154,78 @@ export async function adminDeleteUsers(request, env) {
   ]);
   await audit(env, "admin_user_delete", { request, actor: "admin", result: "ok", detail: { ids, count: ids.length } });
   return json({ deleted: ids.length });
+}
+
+/** POST /admin/users/update {id, email?, password?} —— 改邮箱 / 重置密码；留空字段不改，改密后吊销全部令牌 */
+export async function adminUpdateUser(request, env) {
+  if (!requireAdmin(request, env)) return yerr(403, "需要 X-Admin-Token");
+  const body = await readJson(request);
+  const id = typeof body?.id === "string" ? body.id.trim() : "";
+  if (!id) return yerr(400, "IllegalArgumentException: 需要 id");
+  const user = await env.DB.prepare(`SELECT id FROM users WHERE id = ?`).bind(id).first();
+  if (!user) return yerr(404, "用户不存在");
+
+  const sets = [];
+  const binds = [];
+  if (typeof body.email === "string" && body.email.trim()) {
+    const email = body.email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return yerr(400, "IllegalArgumentException: 邮箱格式不正确");
+    sets.push("email = ?");
+    binds.push(email);
+  }
+  let passwordReset = false;
+  if (typeof body.password === "string" && body.password.length > 0) {
+    if (body.password.length < 8) return yerr(400, "IllegalArgumentException: 密码至少 8 位");
+    sets.push("password_hash = ?");
+    binds.push(await hashPassword(body.password));
+    passwordReset = true;
+  }
+  if (sets.length === 0) return yerr(400, "IllegalArgumentException: 没有要修改的字段");
+  try {
+    await env.DB.prepare(`UPDATE users SET ${sets.join(", ")} WHERE id = ?`).bind(...binds, id).run();
+    if (passwordReset) {
+      // 改密即踢下线：吊销全部有效令牌，旧密码换来的会话随之失效
+      await env.DB.prepare(`UPDATE tokens SET revoked = 1 WHERE user_id = ? AND revoked = 0`).bind(id).run();
+    }
+    await audit(env, "admin_user_update", {
+      request, actor: "admin", detail: { userId: id, email: body.email || undefined, passwordReset },
+    });
+    return json({ updated: 1, passwordReset });
+  } catch (e) {
+    return yerr(409, String(e.message ?? e));
+  }
+}
+
+/** POST /admin/profiles/update {id, name?, model?} —— 改角色名/模型；profile id 不变，UUID 稳定 */
+export async function adminUpdateProfile(request, env) {
+  if (!requireAdmin(request, env)) return yerr(403, "需要 X-Admin-Token");
+  const body = await readJson(request);
+  const id = typeof body?.id === "string" ? body.id : "";
+  if (!id) return yerr(400, "IllegalArgumentException: 需要 id");
+  const row = await env.DB.prepare(`SELECT * FROM profiles WHERE id = ?`).bind(id).first();
+  if (!row) return yerr(404, "角色不存在");
+
+  const sets = [];
+  const binds = [];
+  if (typeof body.name === "string" && body.name) {
+    if (!NAME_RE.test(body.name)) return yerr(400, "IllegalArgumentException: 角色名需符合 ^[A-Za-z0-9_]{1,16}$");
+    sets.push("name = ?");
+    binds.push(body.name);
+  }
+  if (body.model === "slim" || body.model === "default") {
+    sets.push("model = ?");
+    binds.push(body.model);
+  }
+  if (sets.length === 0) return yerr(400, "IllegalArgumentException: 没有要修改的字段");
+  try {
+    await env.DB.prepare(`UPDATE profiles SET ${sets.join(", ")} WHERE id = ?`).bind(...binds, id).run();
+    await audit(env, "admin_profile_update", {
+      request, actor: "admin", detail: { profileId: id, name: body.name ?? undefined, model: body.model ?? undefined },
+    });
+    return json({ id, updated: 1 });
+  } catch (e) {
+    return yerr(409, String(e.message ?? e));
+  }
 }
 
 /** GET /admin/profiles?email= */
