@@ -56,12 +56,12 @@ async function api<T>(token: string, path: string, init?: RequestInit): Promise<
 
 function StatCard({ label, value, hint, tone }: { label: string; value: number; hint?: string; tone?: string }) {
   return (
-    <GlassCard className="flex min-w-[10rem] flex-1 flex-col gap-1 rounded-2xl p-5">
-      <div className="text-sm font-medium text-neutral-600">{label}</div>
-      <div className={`text-3xl font-semibold tracking-tight ${tone ?? "text-neutral-900"}`}>
+    <GlassCard className="flex min-w-0 flex-col gap-1 rounded-2xl p-4 md:p-5">
+      <div className="text-xs font-medium text-neutral-600 md:text-sm">{label}</div>
+      <div className={`text-2xl font-semibold tracking-tight md:text-3xl ${tone ?? "text-neutral-900"}`}>
         <GlassCounter value={value} />
       </div>
-      {hint && <div className="text-xs text-neutral-500">{hint}</div>}
+      {hint && <div className="text-[11px] text-neutral-500 md:text-xs">{hint}</div>}
     </GlassCard>
   );
 }
@@ -486,7 +486,7 @@ function UsersView({ token }: { token: string }) {
 
   return (
     <section className="flex flex-col gap-4">
-      <GlassCard className="flex items-center gap-3 rounded-2xl p-4">
+      <GlassCard className="flex flex-wrap items-center gap-2 rounded-2xl p-3 sm:gap-3 sm:p-4">
         <input
           value={q}
           onChange={(e) => {
@@ -494,16 +494,19 @@ function UsersView({ token }: { token: string }) {
             setOffset(0);
           }}
           placeholder="搜索邮箱或角色名…"
-          className="min-w-0 flex-1 rounded-xl border border-black/10 bg-white/60 px-4 py-2.5 text-sm outline-none backdrop-blur-md placeholder:text-neutral-400 focus:border-black/20"
+          className="min-w-0 flex-1 basis-40 rounded-xl border border-black/10 bg-white/60 px-4 py-2.5 text-sm outline-none backdrop-blur-md placeholder:text-neutral-400 focus:border-black/20"
         />
-        <Btn onClick={() => setCreating(true)}>+ 添加账号</Btn>
+        <Btn onClick={() => setCreating(true)} className="shrink-0">
+          + 添加账号
+        </Btn>
       </GlassCard>
 
       {error && <GlassCard className="rounded-2xl border border-red-200/60 p-4 text-sm text-red-700">{error}</GlassCard>}
       {!error && notice && <GlassCard className="rounded-2xl border border-emerald-200/60 p-4 text-sm text-emerald-700">{notice}</GlassCard>}
 
       <GlassCard className="rounded-2xl p-0">
-        <table className="w-full text-sm">
+        <div className="overflow-x-auto">
+        <table className="w-full min-w-[34rem] text-sm">
           <thead>
             <tr className="border-b border-black/10 text-left text-xs text-neutral-500">
               <th className="p-3 w-10">
@@ -512,7 +515,7 @@ function UsersView({ token }: { token: string }) {
               <th className="p-3">邮箱</th>
               <th className="p-3">角色</th>
               <th className="p-3">状态</th>
-              <th className="p-3">注册时间</th>
+              <th className="hidden p-3 md:table-cell">注册时间</th>
               <th className="p-3 w-16">操作</th>
             </tr>
           </thead>
@@ -534,18 +537,20 @@ function UsersView({ token }: { token: string }) {
                     className="size-4 accent-blue-600"
                   />
                 </td>
-                <td className="p-3 font-medium text-neutral-800">{u.email}</td>
-                <td className="p-3 text-neutral-600">{u.profile_names || "—"}</td>
+                <td className="max-w-[16rem] truncate p-3 font-medium text-neutral-800" title={u.email}>{u.email}</td>
+                <td className="max-w-[10rem] truncate p-3 text-neutral-600" title={u.profile_names ?? ""}>{u.profile_names || "—"}</td>
                 <td className="p-3">
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                    className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${
                       u.status === "banned" ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"
                     }`}
                   >
                     {u.status === "banned" ? "封禁" : "正常"}
                   </span>
                 </td>
-                <td className="p-3 text-neutral-500 text-xs">{new Date(u.created_at).toLocaleString("zh-CN")}</td>
+                <td className="hidden whitespace-nowrap p-3 text-xs text-neutral-500 md:table-cell">
+                  {new Date(u.created_at).toLocaleString("zh-CN")}
+                </td>
                 <td className="p-3">
                   <Btn
                     onClick={() => setEditing(u)}
@@ -567,9 +572,10 @@ function UsersView({ token }: { token: string }) {
             )}
           </tbody>
         </table>
+        </div>
       </GlassCard>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         <Btn onClick={() => requestBulk("banned")}>
           封禁{selected.size > 0 ? `（${selected.size}）` : ""}
         </Btn>
@@ -579,8 +585,8 @@ function UsersView({ token }: { token: string }) {
         <Btn onClick={() => requestBulk("delete")} className="!bg-red-500/85 !text-white hover:!bg-red-500">
           删除{selected.size > 0 ? `（${selected.size}）` : ""}
         </Btn>
-        <div className="ml-auto flex items-center gap-2 text-sm text-neutral-600">
-          <span>
+        <div className="flex w-full items-center gap-2 text-sm text-neutral-600 sm:ml-auto sm:w-auto">
+          <span className="mr-auto whitespace-nowrap text-xs sm:mr-0 sm:text-sm">
             共 {page?.total ?? 0} 条 · 第 {Math.floor(offset / PAGE_SIZE) + 1} 页
           </span>
           <Btn onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))} disabled={offset === 0}>
@@ -704,8 +710,8 @@ export default function App() {
 
   if (!token) {
     return (
-      <main className="flex min-h-screen items-center justify-center p-6">
-        <GlassCard className="w-full max-w-md rounded-3xl p-8">
+      <main className="flex min-h-screen items-center justify-center p-4 sm:p-6">
+        <GlassCard className="w-full max-w-md rounded-3xl p-6 sm:p-8">
           <h1 className="mb-1 text-xl font-semibold text-neutral-900">Qxwk Passport 管理面板</h1>
           <p className="mb-6 text-sm text-neutral-600">输入管理令牌（wrangler secret 的 ADMIN_TOKEN）</p>
           <input
@@ -725,14 +731,33 @@ export default function App() {
   }
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-6xl gap-6 p-6">
-      {/* 左侧栏 */}
-      <aside className="flex w-52 shrink-0 flex-col gap-4">
-        <GlassCard className="rounded-2xl p-4">
-          <h1 className="text-lg font-semibold tracking-tight text-neutral-900">Qxwk Passport</h1>
-          <p className="text-xs text-neutral-500">Yggdrasil 管理面板</p>
+    <div className="mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-4 p-3 sm:p-5 lg:flex-row lg:gap-6 lg:p-6">
+      {/* 左侧栏：窄屏变成顶部横向导航 */}
+      <aside className="flex shrink-0 flex-col gap-3 lg:w-52 lg:gap-4">
+        <GlassCard className="rounded-2xl p-3 lg:p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-semibold tracking-tight text-neutral-900 lg:text-lg">Qxwk Passport</h1>
+              <p className="truncate text-[11px] text-neutral-500 lg:text-xs">Yggdrasil 管理面板</p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <RefreshIconButton onClick={() => void load(token)} title="刷新数据" />
+              <Btn
+                onClick={() => {
+                  localStorage.removeItem(TOKEN_KEY);
+                  setStats(null);
+                  setToken("");
+                  setDraft("");
+                }}
+                className="lg:hidden"
+              >
+                退出
+              </Btn>
+            </div>
+          </div>
         </GlassCard>
-        <nav className="flex flex-col gap-1 rounded-2xl border border-black/10 bg-white/40 p-2 backdrop-blur-md">
+
+        <nav className="flex gap-1 overflow-x-auto rounded-2xl border border-black/10 bg-white/40 p-2 backdrop-blur-md lg:flex-col lg:overflow-visible">
           {(
             [
               ["overview", "总览"],
@@ -742,7 +767,7 @@ export default function App() {
             <button
               key={key}
               onClick={() => setView(key)}
-              className={`rounded-xl px-4 py-2.5 text-left text-sm font-medium transition ${
+              className={`flex-1 shrink-0 rounded-xl px-4 py-2.5 text-center text-sm font-medium whitespace-nowrap transition lg:text-left ${
                 view === key ? "bg-neutral-900 text-white" : "text-neutral-600 hover:bg-black/5 hover:text-neutral-900"
               }`}
             >
@@ -750,38 +775,34 @@ export default function App() {
             </button>
           ))}
         </nav>
-        <div className="mt-auto flex flex-col gap-2">
-          <div className="flex justify-center">
-            <RefreshIconButton onClick={() => void load(token)} title="刷新数据" />
-          </div>
-          <Btn
-            onClick={() => {
-              localStorage.removeItem(TOKEN_KEY);
-              setStats(null);
-              setToken("");
-              setDraft("");
-            }}
-            className="w-full"
-          >
-            退出
-          </Btn>
-        </div>
+
+        <Btn
+          onClick={() => {
+            localStorage.removeItem(TOKEN_KEY);
+            setStats(null);
+            setToken("");
+            setDraft("");
+          }}
+          className="hidden w-full lg:inline-flex"
+        >
+          退出
+        </Btn>
       </aside>
 
       {/* 右侧内容 */}
-      <main className="flex min-w-0 flex-1 flex-col gap-6">
-        <header className="flex items-center justify-between">
-          <h2 className="text-xl font-semibold tracking-tight text-neutral-900">
+      <main className="flex min-w-0 flex-1 flex-col gap-4 md:gap-6">
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold tracking-tight text-neutral-900 md:text-xl">
             {view === "overview" ? "服务总览" : "用户管理"}
           </h2>
-          {loading && <span className="text-sm text-neutral-500">加载中…</span>}
+          {loading && <span className="text-xs text-neutral-500 md:text-sm">加载中…</span>}
         </header>
 
         {error && <GlassCard className="rounded-2xl border border-red-200/60 p-4 text-sm text-red-700">{error}</GlassCard>}
 
       {view === "overview" && (
         <>
-          <section className="flex flex-wrap gap-4">
+          <section className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
             <StatCard label="总账号数" value={stats?.users ?? 0} />
             <StatCard label="正常账户" value={stats?.usersActive ?? 0} tone="text-emerald-700" />
             <StatCard label="封禁数" value={stats?.usersBanned ?? 0} tone="text-red-600" />
@@ -789,9 +810,9 @@ export default function App() {
           </section>
 
           {stats && (
-            <GlassCard className="rounded-2xl p-5">
+            <GlassCard className="rounded-2xl p-4 md:p-5">
               <div className="mb-3 text-sm font-medium text-neutral-600">服务状态</div>
-              <div className="flex flex-wrap gap-x-8 gap-y-2 text-sm text-neutral-700">
+              <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-neutral-700 md:gap-x-8">
                 <span>角色 <b className="text-neutral-900">{stats.profiles}</b></span>
                 <span>有效令牌 <b className="text-neutral-900">{stats.tokensActive}</b></span>
                 <span>待验证会话 <b className="text-neutral-900">{stats.sessionsLive}</b></span>
