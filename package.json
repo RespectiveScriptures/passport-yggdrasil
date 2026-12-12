@@ -1,0 +1,18 @@
+{
+  "name": "passport-yggdrasil",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Qxwk 通行证 → Minecraft 第三方登录（Yggdrasil / authlib-injector）服务端",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "gen:keys": "node scripts/gen-keys.mjs",
+    "dev": "npx wrangler dev",
+    "deploy": "npx wrangler deploy",
+    "db:init": "npx wrangler d1 execute passport-yggdrasil --remote --file=./schema.sql",
+    "db:init:local": "npx wrangler d1 execute passport-yggdrasil --local --file=./schema.sql",
+    "test:smoke": "powershell -ExecutionPolicy Bypass -File ./test/smoke.ps1 -BaseUrl http://127.0.0.1:8787"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  }
+}

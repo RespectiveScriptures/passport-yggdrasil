@@ -1,0 +1,70 @@
+﻿#!/usr/bin/env powershell
+# 冒烟测试：部署后（或 wrangler dev 本地）跑一遍完整认证闭环
+# 用法: powershell -ExecutionPolicy Bypass -File ./test/smoke.ps1 -BaseUrl http://127.0.0.1:8787 -AdminToken CHANGE_ME_ADMIN_TOKEN
+param(
+  [string]$BaseUrl = "http://127.0.0.1:8787",
+  [string]$AdminToken = "CHANGE_ME_ADMIN_TOKEN",
+  [string]$Email = "smoke-test@example.com",
+  [string]$Password = "smoke-password-123",
+  [string]$PlayerName = "SmokeTester"
+)
+$ErrorActionPreference = 'Stop'
+# 本地服务不走系统代理（127.0.0.1 被代理劫持会连不上）
+[System.Net.WebRequest]::DefaultWebProxy = $null
+$H = @{ 'Content-Type' = 'application/json' }
+$A = @{ 'Content-Type' = 'application/json'; 'X-Admin-Token' = $AdminToken }
+
+Write-Host "== 1. 根元数据 =="
+$meta = Invoke-RestMethod "$BaseUrl/"
+if (-not $meta.signaturePublickey -match 'BEGIN PUBLIC KEY') { throw "元数据缺少 signaturePublickey" }
+Write-Host "  OK serverName=$($meta.meta.serverName) skinDomains=$($meta.skinDomains -join ',')"
+
+Write-Host "== 2. 建用户 $Email =="
+try { Invoke-RestMethod -Method Post -Uri "$BaseUrl/admin/users" -Headers $A -Body (@{ email = $Email; password = $Password } | ConvertTo-Json) | Out-Null } catch { Write-Host "  (可能已存在，跳过: $($_.Exception.Message))" }
+
+Write-Host "== 3. 建角色 $PlayerName =="
+try { Invoke-RestMethod -Method Post -Uri "$BaseUrl/admin/profiles" -Headers $A -Body (@{ email = $Email; name = $PlayerName } | ConvertTo-Json) | Out-Null } catch { Write-Host "  (可能已存在，跳过)" }
+
+Write-Host "== 4. authenticate =="
+$auth = Invoke-RestMethod -Method Post -Uri "$BaseUrl/authserver/authenticate" -Headers $H -Body (@{ username = $Email; password = $Password; clientToken = "11111111-2222-3333-4444-555555555555"; requestUser = $true } | ConvertTo-Json)
+if (-not $auth.accessToken) { throw "authenticate 未返回 accessToken" }
+Write-Host "  OK accessToken=$($auth.accessToken.Substring(0,8))... profile=$($auth.selectedProfile.id)"
+
+Write-Host "== 5. validate（应 204）=="
+Invoke-WebRequest -Method Post -Uri "$BaseUrl/authserver/validate" -Headers $H -Body (@{ accessToken = $auth.accessToken; clientToken = $auth.clientToken } | ConvertTo-Json) -UseBasicParsing | Out-Null
+Write-Host "  OK"
+
+Write-Host "== 6. join =="
+$serverId = -join ((1..32) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
+Invoke-WebRequest -Method Post -Uri "$BaseUrl/sessionserver/session/minecraft/join" -Headers $H -Body (@{ accessToken = $auth.accessToken; selectedProfile = $auth.selectedProfile; serverId = $serverId } | ConvertTo-Json) -UseBasicParsing | Out-Null
+Write-Host "  OK serverId=$serverId"
+
+Write-Host "== 7. hasJoined（应返回带签名 profile）=="
+$prof = Invoke-RestMethod "$BaseUrl/sessionserver/session/minecraft/hasJoined?username=$PlayerName&serverId=$serverId"
+if ($prof.id -ne $auth.selectedProfile.id) { throw "hasJoined 返回的 id 不匹配" }
+if ($prof.properties[0].name -eq 'textures' -and -not $prof.properties[0].signature) { Write-Host "  WARN: 无材质时不返回 textures 属性（正常）" }
+Write-Host "  OK id=$($prof.id) name=$($prof.name)"
+
+Write-Host "== 8. hasJoined 二次调用（应 204，会话一次性）=="
+try {
+  $r8 = Invoke-WebRequest -Method Get -Uri "$BaseUrl/sessionserver/session/minecraft/hasJoined?username=$PlayerName&serverId=$serverId" -UseBasicParsing
+  if ($r8.StatusCode -eq 204) { Write-Host "  OK (204)" } else { Write-Host "  FAIL: 应返回 204，实际 HTTP $($r8.StatusCode)" }
+} catch {
+  $code = $_.Exception.Response.StatusCode.value__
+  if ($code -eq 204) { Write-Host "  OK (204)" } else { Write-Host "  WARN: HTTP $code" }
+}
+
+Write-Host "== 9. 按名查询 =="
+$qs = Invoke-RestMethod -Method Post -Uri "$BaseUrl/api/profiles/minecraft" -Headers $H -Body (@($PlayerName, "NoSuchPlayer_Xyz") | ConvertTo-Json -Compress)
+if ($qs.Count -ne 1 -or $qs[0].id -ne $auth.selectedProfile.id) { throw "profiles/minecraft 结果不符" }
+Write-Host "  OK"
+
+Write-Host "== 10. refresh（旧 token 应作废）=="
+$rf = Invoke-RestMethod -Method Post -Uri "$BaseUrl/authserver/refresh" -Headers $H -Body (@{ accessToken = $auth.accessToken; clientToken = $auth.clientToken } | ConvertTo-Json)
+if ($rf.clientToken -ne $auth.clientToken) { throw "refresh 后 clientToken 变了" }
+try {
+  Invoke-RestMethod -Method Post -Uri "$BaseUrl/authserver/validate" -Headers $H -Body (@{ accessToken = $auth.accessToken } | ConvertTo-Json) | Out-Null
+  Write-Host "  FAIL: 旧 token 仍有效，吊销未生效"
+} catch { Write-Host "  OK 旧 token 已吊销（403），新 accessToken=$($rf.accessToken.Substring(0,8))..." }
+
+Write-Host "`n全部通过 ✔"

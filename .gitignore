@@ -1,0 +1,6 @@
+node_modules/
+.wrangler/
+keys/
+keys-test/
+.dev.vars
+*.log

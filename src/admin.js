@@ -1,0 +1,72 @@
+// 管理端点：建用户 / 建角色 / 设材质（第一版独立账号体系；正式接入通行证主库后逐步替换）
+import { json, yerr, readJson, requireAdmin, NAME_RE } from "./lib/helpers.js";
+import { createUser } from "./yggdrasil/authserver.js";
+import { uuidNoHyphen } from "./lib/crypto.js";
+
+/** POST /admin/users {email, password} */
+export async function adminCreateUser(request, env) {
+  if (!requireAdmin(request, env)) return yerr(403, "需要 X-Admin-Token");
+  const body = await readJson(request);
+  if (!body || typeof body.email !== "string" || typeof body.password !== "string" || body.password.length < 8) {
+    return yerr(400, "IllegalArgumentException: 需要 email 与 8 位以上 password");
+  }
+  try {
+    const id = await createUser(env, body.email, body.password);
+    return json({ id });
+  } catch (e) {
+    return yerr(409, String(e.message ?? e));
+  }
+}
+
+/** POST /admin/profiles {email, name, model} */
+export async function adminCreateProfile(request, env) {
+  if (!requireAdmin(request, env)) return yerr(403, "需要 X-Admin-Token");
+  const body = await readJson(request);
+  if (!body || typeof body.email !== "string" || !NAME_RE.test(body.name ?? "")) {
+    return yerr(400, "IllegalArgumentException: 需要 email 与合法 name（MC 规则 ^[A-Za-z0-9_]{1,16}$）");
+  }
+  const user = await env.DB.prepare(`SELECT id FROM users WHERE email = ?`).bind(body.email).first();
+  if (!user) return yerr(404, "用户不存在");
+  const id = uuidNoHyphen();
+  const model = body.model === "slim" ? "slim" : "default";
+  try {
+    await env.DB
+      .prepare(`INSERT INTO profiles (id, user_id, name, model, created_at) VALUES (?, ?, ?, ?, ?)`)
+      .bind(id, user.id, body.name, model, Date.now())
+      .run();
+    return json({ id, name: body.name });
+  } catch (e) {
+    return yerr(409, String(e.message ?? e));
+  }
+}
+
+/** POST /admin/textures {name, skinUrl, capeUrl, model} —— 全部可选，留空字段不改 */
+export async function adminSetTextures(request, env) {
+  if (!requireAdmin(request, env)) return yerr(403, "需要 X-Admin-Token");
+  const body = await readJson(request);
+  if (!body || typeof body.name !== "string") return yerr(400, "IllegalArgumentException: 需要 name");
+  const row = await env.DB.prepare(`SELECT * FROM profiles WHERE name = ? COLLATE NOCASE`).bind(body.name).first();
+  if (!row) return yerr(404, "角色不存在");
+  const skin = typeof body.skinUrl === "string" ? body.skinUrl : row.skin_url;
+  const cape = typeof body.capeUrl === "string" ? body.capeUrl : row.cape_url;
+  const model = body.model === "slim" || body.model === "default" ? body.model : row.model;
+  await env.DB
+    .prepare(`UPDATE profiles SET skin_url = ?, cape_url = ?, model = ? WHERE id = ?`)
+    .bind(skin, cape, model, row.id)
+    .run();
+  return json({ id: row.id, name: row.name, skin_url: skin, cape_url: cape, model });
+}
+
+/** GET /admin/profiles?email= */
+export async function adminListProfiles(request, env) {
+  if (!requireAdmin(request, env)) return yerr(403, "需要 X-Admin-Token");
+  const email = new URL(request.url).searchParams.get("email");
+  if (!email) return yerr(400, "IllegalArgumentException: 需要 email 参数");
+  const user = await env.DB.prepare(`SELECT id FROM users WHERE email = ?`).bind(email).first();
+  if (!user) return yerr(404, "用户不存在");
+  const { results } = await env.DB
+    .prepare(`SELECT id, name, model, skin_url, cape_url FROM profiles WHERE user_id = ? ORDER BY created_at`)
+    .bind(user.id)
+    .all();
+  return json(results);
+}
