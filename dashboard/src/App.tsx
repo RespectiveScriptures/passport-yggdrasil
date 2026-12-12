@@ -40,6 +40,8 @@ export default function App() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // 登录输入与已验证令牌分开：敲键不触发请求，点「进入」才验证
+  const [draft, setDraft] = useState("");
 
   const load = useCallback(async (t: string) => {
     if (!t) return;
@@ -55,12 +57,15 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    // 仅在带着已保存令牌进入面板时自动加载一次（登录页不受影响）
     if (token) void load(token);
-  }, [token, load]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const unlock = () => {
-    const t = token.trim();
+    const t = draft.trim();
     if (!t) return;
+    setToken(t);
     localStorage.setItem(TOKEN_KEY, t);
     void load(t);
   };
@@ -73,8 +78,8 @@ export default function App() {
           <p className="mb-6 text-sm text-neutral-600">输入管理令牌（wrangler secret 的 ADMIN_TOKEN）</p>
           <input
             type="password"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && unlock()}
             placeholder="ADMIN_TOKEN"
             className="mb-4 w-full rounded-xl border border-black/10 bg-white/50 px-4 py-2.5 text-sm outline-none backdrop-blur-md placeholder:text-neutral-400 focus:border-black/20"
@@ -105,6 +110,7 @@ export default function App() {
               localStorage.removeItem(TOKEN_KEY);
               setStats(null);
               setToken("");
+              setDraft("");
             }}
           >
             退出
