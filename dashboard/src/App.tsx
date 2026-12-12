@@ -56,12 +56,12 @@ async function api<T>(token: string, path: string, init?: RequestInit): Promise<
 
 function StatCard({ label, value, hint, tone }: { label: string; value: number; hint?: string; tone?: string }) {
   return (
-    <GlassCard className="flex min-w-0 flex-col gap-1 rounded-2xl p-4 md:p-5">
-      <div className="text-xs font-medium text-neutral-600 md:text-sm">{label}</div>
-      <div className={`text-2xl font-semibold tracking-tight md:text-3xl ${tone ?? "text-neutral-900"}`}>
+    <GlassCard className="flex min-w-0 flex-col gap-1 rounded-2xl p-4 @md:p-5">
+      <div className="text-xs font-medium text-neutral-600 @md:text-sm">{label}</div>
+      <div className={`text-2xl font-semibold tracking-tight @md:text-3xl ${tone ?? "text-neutral-900"}`}>
         <GlassCounter value={value} />
       </div>
-      {hint && <div className="text-[11px] text-neutral-500 md:text-xs">{hint}</div>}
+      {hint && <div className="text-[11px] text-neutral-500 @md:text-xs">{hint}</div>}
     </GlassCard>
   );
 }
@@ -539,7 +539,7 @@ function UsersView({ token }: { token: string }) {
 
   return (
     <section className="flex flex-col gap-4 pb-24">
-      <GlassCard className="flex flex-wrap items-center gap-2 rounded-2xl p-3 sm:gap-3 sm:p-4">
+      <GlassCard className="flex flex-wrap items-center gap-2 rounded-2xl p-3 @md:gap-3 @md:p-4">
         <input
           value={q}
           onChange={(e) => {
@@ -559,7 +559,7 @@ function UsersView({ token }: { token: string }) {
 
       <GlassCard className="rounded-2xl p-0">
         <div className="overflow-x-auto">
-        <table className="w-full min-w-[34rem] text-sm">
+        <table className="w-full min-w-[24rem] text-sm @md:min-w-[34rem]">
           <thead>
             <tr className="border-b border-black/10 text-left text-xs text-neutral-500">
               <th className="p-3 w-10">
@@ -568,7 +568,7 @@ function UsersView({ token }: { token: string }) {
               <th className="p-3">邮箱</th>
               <th className="p-3">角色</th>
               <th className="p-3">状态</th>
-              <th className="hidden p-3 md:table-cell">注册时间</th>
+              <th className="hidden p-3 @md:table-cell">注册时间</th>
               <th className="p-3 w-16">操作</th>
             </tr>
           </thead>
@@ -601,7 +601,7 @@ function UsersView({ token }: { token: string }) {
                     {u.status === "banned" ? "封禁" : "正常"}
                   </span>
                 </td>
-                <td className="hidden whitespace-nowrap p-3 text-xs text-neutral-500 md:table-cell">
+                <td className="hidden whitespace-nowrap p-3 text-xs text-neutral-500 @md:table-cell">
                   {new Date(u.created_at).toLocaleString("zh-CN")}
                 </td>
                 <td className="p-3">
@@ -904,20 +904,20 @@ export default function App() {
         </Btn>
       </aside>
 
-      {/* 右侧内容 */}
-      <main className="flex min-w-0 flex-1 flex-col gap-4 md:gap-6">
+      {/* 右侧内容：作为查询容器，宽度变化（缩放/分屏/窗口）都按自身实际宽度重排 */}
+      <main className="@container flex min-w-0 flex-1 flex-col gap-4 md:gap-6">
         <header className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold tracking-tight text-neutral-900 md:text-xl">
+          <h2 className="text-lg font-semibold tracking-tight text-neutral-900 @md:text-xl">
             {view === "overview" ? "服务总览" : "用户管理"}
           </h2>
-          {loading && <span className="text-xs text-neutral-500 md:text-sm">加载中…</span>}
+          {loading && <span className="text-xs text-neutral-500 @md:text-sm">加载中…</span>}
         </header>
 
         {error && <GlassCard className="rounded-2xl border border-red-200/60 p-4 text-sm text-red-700">{error}</GlassCard>}
 
       {view === "overview" && (
         <>
-          <section className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+          <section className="grid grid-cols-2 gap-3 @md:grid-cols-4 @md:gap-4">
             <StatCard label="总账号数" value={stats?.users ?? 0} />
             <StatCard label="正常账户" value={stats?.usersActive ?? 0} tone="text-emerald-700" />
             <StatCard label="封禁数" value={stats?.usersBanned ?? 0} tone="text-red-600" />
@@ -925,9 +925,9 @@ export default function App() {
           </section>
 
           {stats && (
-            <GlassCard className="rounded-2xl p-4 md:p-5">
+            <GlassCard className="rounded-2xl p-4 @md:p-5">
               <div className="mb-3 text-sm font-medium text-neutral-600">服务状态</div>
-              <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-neutral-700 md:gap-x-8">
+              <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-neutral-700 @md:gap-x-8">
                 <span>角色 <b className="text-neutral-900">{stats.profiles}</b></span>
                 <span>有效令牌 <b className="text-neutral-900">{stats.tokensActive}</b></span>
                 <span>待验证会话 <b className="text-neutral-900">{stats.sessionsLive}</b></span>
