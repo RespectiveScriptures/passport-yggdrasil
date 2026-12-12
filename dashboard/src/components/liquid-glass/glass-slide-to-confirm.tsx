@@ -863,9 +863,7 @@ export function GlassSlideToConfirm({
       const t = e.timeStamp
       trail.push({ x: dragGoal, t })
       while (trail.length > 2 && t - trail[0].t > FLICK.window) trail.shift()
-      // The end confirms by itself, without waiting for the finger to lift: a touch that ends
-      // in a system gesture or outside the window may never send its `pointerup`.
-      if (dragGoal >= travel) commit()
+      // Holding at the end does NOT confirm: the action runs only on release (onUp).
       wake()
     }
     const onUp = (e: PointerEvent) => {

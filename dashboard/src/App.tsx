@@ -118,6 +118,7 @@ function EditDialog({
   const [password, setPassword] = useState("");
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
+  const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -154,6 +155,11 @@ function EditDialog({
         if (next && next !== p.name) {
           await api(token, "/admin/profiles/update", { method: "POST", body: JSON.stringify({ id: p.id, name: next }) });
         }
+      }
+      // 账号还没有角色：可顺手建一个
+      const finalEmail = (body.email as string) || user.email;
+      if (!profiles.length && newName.trim()) {
+        await api(token, "/admin/profiles", { method: "POST", body: JSON.stringify({ email: finalEmail, name: newName.trim() }) });
       }
       onSaved();
     } catch (e) {
@@ -200,6 +206,17 @@ function EditDialog({
               />
             </label>
           ))}
+          {!profiles.length && (
+            <label className="flex flex-col gap-1 text-sm text-neutral-700">
+              角色名（该账号还没有角色，填写即新建；可留空）
+              <input
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="MC 规则：字母/数字/下划线，≤16 字"
+                className="rounded-xl border border-black/10 bg-white/60 px-3 py-2 text-sm outline-none focus:border-black/20"
+              />
+            </label>
+          )}
           {email.trim() !== "" && !EMAIL_RE.test(email.trim()) && (
             <div className="text-xs text-red-600">邮箱格式不正确（示例：name@example.com）</div>
           )}
@@ -210,6 +227,7 @@ function EditDialog({
           <Btn
             onClick={() => void save()}
             disabled={busy || !EMAIL_RE.test(email.trim())}
+            className="grow !h-12 !px-5 text-[15px]"
           >
             {busy ? "保存中…" : "保存"}
           </Btn>
@@ -371,7 +389,7 @@ function CreateDialog({
         </div>
         <GlassDialogFooter>
           <GlassDialogClose>取消</GlassDialogClose>
-          <Btn disabled={busy || !emailOk || password.length < 8} onClick={() => void save()}>
+          <Btn disabled={busy || !emailOk || password.length < 8} onClick={() => void save()} className="grow !h-12 !px-5 text-[15px]">
             {busy ? "创建中…" : "创建"}
           </Btn>
         </GlassDialogFooter>
@@ -625,11 +643,11 @@ function UsersView({ token }: { token: string }) {
         </Btn>
       </div>
 
-      {/* 常驻悬浮操作栏：刷新常驻；管理按钮仅选中时从加号一侧延伸出现；内联添加键滚出视口时补一个纯加号 */}
+      {/* 常驻悬浮操作栏：右侧竖排（刷新 + 加号），管理按钮选中时横着从左侧延伸出现 */}
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-end px-3 pb-3 sm:px-6 sm:pb-6">
-        <div className="pointer-events-auto flex max-w-[calc(100vw-1.5rem)] items-center gap-1.5 overflow-x-auto rounded-full border border-black/10 bg-white/55 p-1.5 shadow-[0_10px_36px_rgba(0,0,0,0.14)] backdrop-blur-xl">
+        <div className="pointer-events-auto flex max-w-[calc(100vw-1.5rem)] items-end gap-1.5">
           {selected.size > 0 && (
-            <>
+            <div className="flex items-center gap-1.5 overflow-x-auto rounded-full border border-black/10 bg-white/55 p-1.5 shadow-[0_10px_36px_rgba(0,0,0,0.14)] backdrop-blur-xl">
               <span className="dock-enter shrink-0" style={{ animationDelay: "0ms" }}>
                 <Btn
                   onClick={() => requestBulk("banned")}
@@ -657,23 +675,25 @@ function UsersView({ token }: { token: string }) {
                   删<span className="hidden sm:inline">除</span>（{selected.size}）
                 </Btn>
               </span>
-            </>
+            </div>
           )}
-          <span className="shrink-0">
-            <RefreshIconButton onClick={() => void fetchData(q, offset)} title="刷新列表" />
-          </span>
-          {!addVisible && (
-            <span className="dock-enter shrink-0" style={{ animationDelay: "0ms" }}>
-              <Btn
-                onClick={() => setCreating(true)}
-                title="添加账号"
-                aria-label="添加账号"
-                className="!size-11 !rounded-full !px-0"
-              >
-                <HugeiconsIcon icon={PlusSignIcon} size={20} strokeWidth={2} />
-              </Btn>
+          <div className="flex flex-col gap-1.5 rounded-full border border-black/10 bg-white/55 p-1.5 shadow-[0_10px_36px_rgba(0,0,0,0.14)] backdrop-blur-xl">
+            <span className="shrink-0">
+              <RefreshIconButton onClick={() => void fetchData(q, offset)} title="刷新列表" />
             </span>
-          )}
+            {!addVisible && (
+              <span className="dock-enter shrink-0" style={{ animationDelay: "0ms" }}>
+                <Btn
+                  onClick={() => setCreating(true)}
+                  title="添加账号"
+                  aria-label="添加账号"
+                  className="!size-11 !rounded-full !px-0"
+                >
+                  <HugeiconsIcon icon={PlusSignIcon} size={20} strokeWidth={2} />
+                </Btn>
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -817,7 +837,6 @@ export default function App() {
               <p className="truncate text-[11px] text-neutral-500 lg:text-xs">Yggdrasil 管理面板</p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <RefreshIconButton onClick={() => void load(token)} title="刷新数据" />
               <Btn
                 onClick={() => {
                   localStorage.removeItem(TOKEN_KEY);
