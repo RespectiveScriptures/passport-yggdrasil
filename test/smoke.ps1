@@ -6,11 +6,12 @@ param(
   [string]$AdminToken = "CHANGE_ME_ADMIN_TOKEN",
   [string]$Email = "smoke-test@example.com",
   [string]$Password = "smoke-password-123",
-  [string]$PlayerName = "SmokeTester"
+  [string]$PlayerName = "SmokeTester",
+  [switch]$NoProxy
 )
 $ErrorActionPreference = 'Stop'
-# 本地服务不走系统代理（127.0.0.1 被代理劫持会连不上）
-[System.Net.WebRequest]::DefaultWebProxy = $null
+# 本地服务不走系统代理（127.0.0.1 被代理劫持会连不上）；线上 workers.dev 被墙需走代理，不加 -NoProxy 即走系统代理
+if ($NoProxy) { [System.Net.WebRequest]::DefaultWebProxy = $null }
 $H = @{ 'Content-Type' = 'application/json' }
 $A = @{ 'Content-Type' = 'application/json'; 'X-Admin-Token' = $AdminToken }
 
