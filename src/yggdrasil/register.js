@@ -12,6 +12,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function register(request, env) {
   const secret = env.TURNSTILE_SECRET_KEY;
+  // 临时开关：secret === "DISABLED" 时完全关闭人机验证（朋友测试期用；正式开放前必须换真密钥）
+  const turnstileOff = secret === "DISABLED";
   if (!secret) {
     return yerr(503, "ResourceUnavailableException: 公开注册未启用（未配置 TURNSTILE_SECRET_KEY）");
   }
@@ -28,12 +30,12 @@ export async function register(request, env) {
   if (!NAME_RE.test(name)) {
     return yerr(400, "IllegalArgumentException: 角色名需符合 MC 规则 ^[A-Za-z0-9_]{1,16}$");
   }
-  if (!turnstileToken) {
+  if (!turnstileOff && !turnstileToken) {
     return yerr(403, "ForbiddenOperationException: 缺少人机验证凭据（Turnstile）");
   }
 
   const ip = request.headers.get("cf-connecting-ip");
-  const v = await verifyTurnstile(secret, turnstileToken, ip);
+  const v = turnstileOff ? { ok: true, disabled: true } : await verifyTurnstile(secret, turnstileToken, ip);
   if (!v.ok) {
     await audit(env, "register_fail", { request, actor: email, result: "deny", detail: { reason: "turnstile", errorCodes: v.errorCodes } });
     return yerr(403, "ForbiddenOperationException: 人机验证失败");
