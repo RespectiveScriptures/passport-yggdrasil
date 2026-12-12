@@ -66,21 +66,21 @@ export async function adminStats(request, env) {
   if (!requireAdmin(request, env)) return yerr(403, "需要 X-Admin-Token");
   const now = Date.now();
   const dayAgo = now - 24 * 3600_000;
-  const { results } = await env.DB.batch([
+  const out = await env.DB.batch([
     env.DB.prepare(`SELECT COUNT(*) AS n FROM users`),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM profiles`),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM tokens WHERE revoked = 0 AND expires_at > ?`).bind(now),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM sessions`), // 在窗口内等待 hasJoined 的会话（正常应≈0）
     env.DB.prepare(`SELECT event, COUNT(*) AS n FROM audit_log WHERE ts > ? GROUP BY event`).bind(dayAgo),
   ]);
-  const [users, profiles, tokensActive, sessionsLive, auditRows] = results;
+  const [users, profiles, tokensActive, sessionsLive, auditRows] = out;
   const audit24h = {};
-  for (const r of auditRows.results ?? auditRows ?? []) audit24h[r.event] = r.n;
+  for (const r of auditRows.results ?? []) audit24h[r.event] = r.n;
   return json({
-    users: users.n,
-    profiles: profiles.n,
-    tokensActive: tokensActive.n,
-    sessionsLive: sessionsLive.n,
+    users: users.results[0].n,
+    profiles: profiles.results[0].n,
+    tokensActive: tokensActive.results[0].n,
+    sessionsLive: sessionsLive.results[0].n,
     audit24h,
     generatedAt: now,
   });
