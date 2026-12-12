@@ -48,7 +48,7 @@ async function api<T>(token: string, path: string, init?: RequestInit): Promise<
     ...init,
     headers: { "Content-Type": "application/json", "X-Admin-Token": token, ...(init?.headers ?? {}) },
   });
-  if (res.status === 403) throw new Error("令牌无效（403）");
+  if (res.status === 403) throw new Error("密码错误，请重新输入");
   if (res.status === 429) throw new Error("请求过快，稍后再试（429）");
   if (!res.ok) throw new Error(`请求失败（HTTP ${res.status}）`);
   return (await res.json()) as T;
@@ -783,7 +783,17 @@ export default function App() {
       try {
         setStats(await api<Stats>(t, "/admin/stats"));
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        const msg = e instanceof Error ? e.message : String(e);
+        if (msg.includes("密码错误")) {
+          // 存下来的令牌失效了：退回登录页并提示，不进入异常界面
+          localStorage.removeItem(TOKEN_KEY);
+          setStats(null);
+          setToken("");
+          setDraft("");
+          setLoginMsg(msg);
+        } else {
+          setError(msg);
+        }
       } finally {
         setLoading(false);
       }
@@ -796,12 +806,21 @@ export default function App() {
     if (token) void load(token);
   }, [token, load]);
 
+  const [loginMsg, setLoginMsg] = useState("");
+
   const unlock = () => {
     const t = draft.trim();
     if (!t) return;
-    setToken(t);
-    localStorage.setItem(TOKEN_KEY, t);
-    void load(t);
+    // 先验证再进入：错的令牌停在登录页显示「密码错误」
+    setLoading(true);
+    setLoginMsg("");
+    void api<Stats>(t, "/admin/stats")
+      .then(() => {
+        setToken(t);
+        localStorage.setItem(TOKEN_KEY, t);
+      })
+      .catch((e) => setLoginMsg(e instanceof Error ? e.message : String(e)))
+      .finally(() => setLoading(false));
   };
 
   if (!token) {
@@ -818,8 +837,9 @@ export default function App() {
             placeholder="ADMIN_TOKEN"
             className="mb-4 w-full rounded-xl border border-black/10 bg-white/50 px-4 py-2.5 text-sm outline-none backdrop-blur-md placeholder:text-neutral-400 focus:border-black/20"
           />
-          <Btn onClick={unlock} className="w-full">
-            进入
+          {loginMsg && <div className="mb-3 text-sm font-medium text-red-600">{loginMsg}</div>}
+          <Btn onClick={unlock} disabled={loading} className="w-full">
+            {loading ? "验证中…" : "进入"}
           </Btn>
         </GlassCard>
       </main>
