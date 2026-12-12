@@ -6,6 +6,12 @@ compatibility_date = "2026-12-01"
 [triggers]
 crons = ["0 0 * * *"]
 
+# 管理面板静态资源（pnpm run build 产出 dashboard/dist/panel，vite base=/panel/）
+# API 路径必须先走 Worker（run_worker_first），否则同路径静态匹配会抢路由
+[assets]
+directory = "./dashboard/dist"
+run_worker_first = ["/authserver/*", "/sessionserver/*", "/admin/*", "/api/*"]
+
 [vars]
 SERVER_NAME = "Qxwk Passport"
 # 皮肤域白名单（Yggdrasil 元数据 skinDomains），逗号分隔；域名需与材质 URL 实际域名一致

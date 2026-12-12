@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+/* 玻璃材质需要彩色背景才能看出折射：固定渐变 + 柔光斑 */
+html,
+body,
+#root {
+  min-height: 100vh;
+}
+
+body {
+  margin: 0;
+  color: #1c1e21;
+  background:
+    radial-gradient(48rem 32rem at 12% 8%, rgba(64, 140, 255, 0.45), transparent 60%),
+    radial-gradient(40rem 30rem at 88% 18%, rgba(255, 94, 158, 0.38), transparent 62%),
+    radial-gradient(44rem 34rem at 70% 92%, rgba(0, 208, 178, 0.35), transparent 60%),
+    linear-gradient(160deg, #eef3fb 0%, #e6ecf7 50%, #f3eef8 100%);
+  background-attachment: fixed;
+  font-family: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
